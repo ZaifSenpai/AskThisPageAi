@@ -54,6 +54,7 @@ export default defineUnlistedScript(() => {
     }
 
     if (!modelInitialization) {
+      void sendStatus('loading');
       modelInitialization = pipeline(
         'feature-extraction',
         'Xenova/all-MiniLM-L6-v2',

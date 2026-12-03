@@ -17,14 +17,33 @@ export default defineBackground(() => {
     });
   }
 
-  browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.target === 'offscreen') {
-      ensureOffscreenDocument().then(() => {
-        browser.runtime.sendMessage(message);
-        sendResponse();
-      });
-    }
-  });
+  function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+  }
+
+  function getErrorMessage(error: unknown): string {
+    if (error instanceof Error) return error.message;
+    if (typeof error === 'string') return error;
+    return 'The offscreen document could not be started.';
+  }
+
+  browser.runtime.onMessage.addListener(
+    (message: unknown, _sender, sendResponse) => {
+      if (!isRecord(message) || message.target !== 'offscreen') return;
+
+      void (async () => {
+        try {
+          await ensureOffscreenDocument();
+          await browser.runtime.sendMessage(message);
+          sendResponse({ ok: true });
+        } catch (error) {
+          console.error('Failed to forward a message to the offscreen document:', error);
+          sendResponse({ ok: false, error: getErrorMessage(error) });
+        }
+      })();
+      return true;
+    },
+  );
 
   async function configureSidePanelAction() {
     try {

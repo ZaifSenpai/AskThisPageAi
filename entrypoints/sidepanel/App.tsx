@@ -48,18 +48,58 @@ const allowedTags = [
   'ul',
 ];
 
+type EmbeddingServiceState = 'idle' | 'initializing' | 'ready' | 'error';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  return 'The embedding service could not be initialized.';
+}
+
 function App() {
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [status, setStatus] = useState('Waiting for page content…');
+  const [embeddingServiceState, setEmbeddingServiceState] =
+    useState<EmbeddingServiceState>('idle');
+  const [embeddingServiceError, setEmbeddingServiceError] = useState<
+    string | null
+  >(null);
 
   const isMounted = useRef(false);
   const panelWindowId = useRef<number | undefined>(undefined);
   const latestRequest = useRef(0);
 
   const initEmbeddingService = useCallback(async () => {
-    browser.runtime.sendMessage({ target: 'offscreen', type: 'init' });
+    setEmbeddingServiceState('initializing');
+    setEmbeddingServiceError(null);
+
+    try {
+      const response: unknown = await browser.runtime.sendMessage({
+        target: 'offscreen',
+        type: 'init',
+      });
+
+      if (isRecord(response) && response.ok === false) {
+        throw new Error(
+          typeof response.error === 'string'
+            ? response.error
+            : 'The background could not start the offscreen document.',
+        );
+      }
+    } catch (requestError) {
+      console.error(
+        'Failed to request embedding service initialization:',
+        requestError,
+      );
+      setEmbeddingServiceState('error');
+      setEmbeddingServiceError(getErrorMessage(requestError));
+    }
   }, []);
 
   const loadArticle = useCallback(async (tabId?: number) => {
@@ -120,6 +160,12 @@ function App() {
   }, []);
 
   useEffect(() => {
+    setTimeout(() => {
+      initEmbeddingService();
+    }, 500);
+  }, [initEmbeddingService]);
+
+  useEffect(() => {
     isMounted.current = true;
 
     function handleTabActivated({
@@ -144,6 +190,37 @@ function App() {
     };
   }, [loadArticle]);
 
+  useEffect(() => {
+    function handleEmbeddingStatus(message: unknown) {
+      if (!isRecord(message) || message.target !== 'sidepanel') return;
+
+      switch (message.status) {
+        case 'loading':
+          setEmbeddingServiceState('initializing');
+          setEmbeddingServiceError(null);
+          break;
+        case 'ready':
+        case 'complete':
+          setEmbeddingServiceState('ready');
+          setEmbeddingServiceError(null);
+          break;
+        case 'error':
+          setEmbeddingServiceState('error');
+          setEmbeddingServiceError(
+            typeof message.error === 'string'
+              ? message.error
+              : 'The embedding service could not be initialized.',
+          );
+          break;
+      }
+    }
+
+    browser.runtime.onMessage.addListener(handleEmbeddingStatus);
+    return () => {
+      browser.runtime.onMessage.removeListener(handleEmbeddingStatus);
+    };
+  }, []);
+
   const safeContent = useMemo(
     () =>
       markdown !== null
@@ -158,6 +235,14 @@ function App() {
   const emptyMessage = isLoading
     ? 'Waiting for page content…'
     : (error ?? 'No article content available.');
+  const embeddingServiceMessage =
+    embeddingServiceState === 'initializing'
+      ? 'Initializing the embedding model…'
+      : embeddingServiceState === 'ready'
+        ? 'Embedding model is ready.'
+        : embeddingServiceState === 'error'
+          ? (embeddingServiceError ?? 'Embedding model initialization failed.')
+          : 'Embedding model is not initialized.';
 
   return (
     <main className="reader">
@@ -173,6 +258,54 @@ function App() {
         </p>
       </header>
 
+      <section
+        className="content-card embedding-card"
+        aria-labelledby="embedding-status-title"
+      >
+        <div
+          className={`embedding-card-content embedding-card-${embeddingServiceState}`}
+        >
+          <div className="embedding-indicator">
+            {embeddingServiceState === 'initializing' ? (
+              <progress
+                className="embedding-spinner"
+                aria-label="Initializing embedding model"
+              />
+            ) : embeddingServiceState === 'ready' ? (
+              <svg
+                className="embedding-ready-icon"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M13 5H5v14h14v-8M8.5 12.5l3 3L21 6" />
+              </svg>
+            ) : embeddingServiceState === 'error' ? (
+              <span className="embedding-error-icon" aria-hidden="true">
+                !
+              </span>
+            ) : (
+              <span className="embedding-idle-icon" aria-hidden="true" />
+            )}
+          </div>
+          <div className="embedding-card-copy">
+            <h2 id="embedding-status-title">Embedding service</h2>
+            <p
+              role="status"
+              aria-live={
+                embeddingServiceState === 'error' ? 'assertive' : 'polite'
+              }
+            >
+              {embeddingServiceMessage}
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section>
         <button
           type="button"
@@ -181,13 +314,6 @@ function App() {
           disabled={isLoading}
         >
           {isLoading ? 'Refreshing…' : 'Refresh'}
-        </button>
-        <button
-          type="button"
-          className="card-button"
-          onClick={() => void initEmbeddingService()}
-        >
-          Init Embedding Service
         </button>
       </section>
 
