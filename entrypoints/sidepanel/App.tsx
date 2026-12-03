@@ -58,6 +58,10 @@ function App() {
   const panelWindowId = useRef<number | undefined>(undefined);
   const latestRequest = useRef(0);
 
+  const initEmbeddingService = useCallback(async () => {
+    browser.runtime.sendMessage({ target: 'offscreen', type: 'init' });
+  }, []);
+
   const loadArticle = useCallback(async (tabId?: number) => {
     const requestId = ++latestRequest.current;
     setMarkdown(null);
@@ -177,6 +181,13 @@ function App() {
           disabled={isLoading}
         >
           {isLoading ? 'Refreshing…' : 'Refresh'}
+        </button>
+        <button
+          type="button"
+          className="card-button"
+          onClick={() => void initEmbeddingService()}
+        >
+          Init Embedding Service
         </button>
       </section>
 
