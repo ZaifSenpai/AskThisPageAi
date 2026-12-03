@@ -1,11 +1,23 @@
 # Ask This Page AI
 
-A Chrome side-panel reader that converts the current webpage's body content to
-Markdown. Click the extension action icon to open the reader. The panel shows
-the raw Markdown and a sanitized, formatted Markdown preview.
+A Chrome extension that is being built to support retrieval-augmented generation (RAG) over the current webpage. It extracts page content, converts it to Markdown, generates embeddings, and stores them locally for retrieval.
 
-The content script runs on HTTP and HTTPS pages. Browser-internal and other
-protected pages cannot be read.
+The content script runs on HTTP and HTTPS pages. Browser-internal and other protected pages cannot be read.
+
+## Progress
+
+### Completed
+
+- [x] Extract webpage content, remove unnecessary tags, and convert it to
+  Markdown.
+- [x] Split Markdown into chunks and generate embeddings.
+- [x] Store embeddings in an Orama vector index persisted to IndexedDB.
+
+### In progress
+
+- [ ] Build the chat UI in the side panel.
+- [ ] Integrate Gemini using `@google/genai`.
+- [ ] Connect RAG retrieval to Gemini chat.
 
 ## Development
 
