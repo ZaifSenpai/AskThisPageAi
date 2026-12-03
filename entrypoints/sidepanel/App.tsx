@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { isArticleResponse } from '../../utils/article-messaging';
 
@@ -52,67 +52,80 @@ function App() {
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [status, setStatus] = useState('Waiting for page content…');
 
-  useEffect(() => {
-    let isMounted = true;
-    let panelWindowId: number | undefined;
-    let latestRequest = 0;
+  const isMounted = useRef(false);
+  const panelWindowId = useRef<number | undefined>(undefined);
+  const latestRequest = useRef(0);
 
-    async function loadArticle(tabId?: number) {
-      const requestId = ++latestRequest;
-      setMarkdown(null);
-      setError(null);
-      setIsLoading(true);
+  const loadArticle = useCallback(async (tabId?: number) => {
+    const requestId = ++latestRequest.current;
+    setMarkdown(null);
+    setError(null);
+    setIsLoading(true);
+    setStatus('Refreshing page content…');
 
-      try {
-        const tab =
-          typeof tabId === 'number'
-            ? await browser.tabs.get(tabId)
-            : (
-                await browser.tabs.query({
-                  active: true,
-                  currentWindow: true,
-                })
-              )[0];
+    try {
+      const tab =
+        typeof tabId === 'number'
+          ? await browser.tabs.get(tabId)
+          : (
+              await browser.tabs.query({
+                active: true,
+                currentWindow: true,
+              })
+            )[0];
 
-        if (typeof tab?.id !== 'number') {
-          throw new Error('No active browser tab was found.');
-        }
+      if (typeof tab?.id !== 'number') {
+        throw new Error('No active browser tab was found.');
+      }
 
-        panelWindowId ??= tab.windowId;
+      panelWindowId.current ??= tab.windowId;
 
-        const response: unknown = await browser.tabs.sendMessage(tab.id, {
-          type: 'EXTRACT_ARTICLE',
-        });
+      const response: unknown = await browser.tabs.sendMessage(tab.id, {
+        type: 'EXTRACT_ARTICLE',
+      });
 
-        if (!isArticleResponse(response)) {
-          throw new Error('The page returned an invalid article response.');
-        }
+      if (!isArticleResponse(response)) {
+        throw new Error('The page returned an invalid article response.');
+      }
 
-        if (isMounted && requestId === latestRequest) {
-          if (response.ok) {
-            setMarkdown(response.markdown);
-          } else {
-            setError(response.error);
-          }
-          setIsLoading(false);
-        }
-      } catch (requestError) {
-        console.error('Failed to extract the current page:', requestError);
-        if (isMounted && requestId === latestRequest) {
-          setError(
-            'This page could not be read. Browser pages and other protected pages are not supported.',
-          );
-          setIsLoading(false);
-        }
+      if (!isMounted.current || requestId !== latestRequest.current) return;
+
+      if (response.ok) {
+        setStatus('Page content extracted successfully.');
+        setMarkdown(response.markdown);
+
+        setStatus('Generating embeddings for the extracted content…');
+        debugger;
+      } else {
+        setStatus('Failed to extract page content.');
+        setError(response.error);
+      }
+      setIsLoading(false);
+    } catch (requestError) {
+      console.error('Failed to extract the current page:', requestError);
+      if (isMounted.current && requestId === latestRequest.current) {
+        setStatus('Failed to extract the current page.');
+        setError(
+          'This page could not be read. Browser pages and other protected pages are not supported.',
+        );
+        setIsLoading(false);
       }
     }
+  }, []);
+
+  useEffect(() => {
+    isMounted.current = true;
 
     function handleTabActivated({
       tabId,
       windowId,
-    }: { tabId: number; windowId: number }) {
-      if (windowId === panelWindowId) {
+    }: {
+      tabId: number;
+      windowId: number;
+    }) {
+      if (windowId === panelWindowId.current) {
         void loadArticle(tabId);
       }
     }
@@ -121,22 +134,19 @@ function App() {
     void loadArticle();
 
     return () => {
-      isMounted = false;
-      latestRequest += 1;
+      isMounted.current = false;
+      latestRequest.current += 1;
       browser.tabs.onActivated.removeListener(handleTabActivated);
     };
-  }, []);
+  }, [loadArticle]);
 
   const safeContent = useMemo(
     () =>
       markdown !== null
-        ? DOMPurify.sanitize(
-            marked.parse(markdown, { async: false }),
-            {
-              ALLOWED_TAGS: allowedTags,
-              ALLOWED_ATTR: ['href', 'title', 'colspan', 'rowspan', 'scope'],
-            },
-          )
+        ? DOMPurify.sanitize(marked.parse(markdown, { async: false }), {
+            ALLOWED_TAGS: allowedTags,
+            ALLOWED_ATTR: ['href', 'title', 'colspan', 'rowspan', 'scope'],
+          })
         : '',
     [markdown],
   );
@@ -158,6 +168,26 @@ function App() {
               : 'Markdown ready.'}
         </p>
       </header>
+
+      <section>
+        <button
+          type="button"
+          className="card-button"
+          onClick={() => void loadArticle()}
+          disabled={isLoading}
+        >
+          {isLoading ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </section>
+
+      <section className="content-card" aria-labelledby="status-title">
+        <div className="card-heading">
+          <div>
+            <h2 id="status-title">Status</h2>
+            <p aria-live="polite">{status}</p>
+          </div>
+        </div>
+      </section>
 
       <section className="content-card" aria-labelledby="raw-markdown-title">
         <div className="card-heading">
