@@ -420,7 +420,7 @@ function App() {
   return (
     <main className="reader">
       <header className="reader-header">
-        <p className="eyebrow">ASK THIS PAGE</p>
+        <p className="eyebrow">ASK THIS PAGE AI</p>
         <h1>Page reader</h1>
         <p className="status" aria-live={error ? 'assertive' : 'polite'}>
           {isLoading

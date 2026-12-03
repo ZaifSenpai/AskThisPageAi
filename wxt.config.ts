@@ -21,10 +21,10 @@ export default defineConfig({
     ],
   }),
   manifest: {
-    name: 'Ask This Page',
+    name: 'Ask This Page AI',
     description: 'Extract readable article content from the current webpage.',
     action: {
-      default_title: 'Open Ask This Page',
+      default_title: 'Open Ask This Page AI',
     },
     content_security_policy: {
       extension_pages:

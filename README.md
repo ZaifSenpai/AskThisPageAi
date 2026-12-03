@@ -1,4 +1,4 @@
-# Ask This Page
+# Ask This Page AI
 
 A Chrome side-panel reader that converts the current webpage's body content to
 Markdown. Click the extension action icon to open the reader. The panel shows
