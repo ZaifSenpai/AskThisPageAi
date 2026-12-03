@@ -3,7 +3,7 @@ export interface ExtractArticleMessage {
 }
 
 export type ArticleResponse =
-  | { ok: true; markdown: string }
+  | { ok: true; markdown: string; pageUrl: string }
   | { ok: false; error: string };
 
 export function isArticleResponse(value: unknown): value is ArticleResponse {
@@ -12,7 +12,12 @@ export function isArticleResponse(value: unknown): value is ArticleResponse {
   }
 
   if (value.ok === true) {
-    return 'markdown' in value && typeof value.markdown === 'string';
+    return (
+      'markdown' in value &&
+      typeof value.markdown === 'string' &&
+      'pageUrl' in value &&
+      typeof value.pageUrl === 'string'
+    );
   }
 
   return (

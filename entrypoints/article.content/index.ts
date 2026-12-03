@@ -53,6 +53,7 @@ export default defineContentScript({
         sendResponse({
           ok: true,
           markdown,
+          pageUrl: window.location.href,
         } satisfies ArticleResponse);
       },
     );
