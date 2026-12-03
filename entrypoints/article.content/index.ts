@@ -19,6 +19,7 @@ function isExtractArticleMessage(
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
+  registration: "manifest",
   main() {
     const markdownConverter = new TurndownService({
       headingStyle: 'atx',

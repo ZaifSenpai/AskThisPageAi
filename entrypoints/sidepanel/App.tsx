@@ -4,6 +4,51 @@ import { isArticleResponse } from '../../utils/article-messaging';
 
 type EmbeddingServiceState = 'idle' | 'initializing' | 'ready' | 'error';
 type EmbeddingResultState = 'idle' | 'loading' | 'ready' | 'error';
+type PageState = 'idle' | 'collecting' | 'ready' | 'unsupported';
+type StatusIndicatorState = 'idle' | 'loading' | 'ready' | 'error';
+
+interface StatusRowProps {
+  label: string;
+  message: string;
+  state: StatusIndicatorState;
+}
+
+function StatusRow({ label, message, state }: StatusRowProps) {
+  return (
+    <li className={`status-row status-row-${state}`}>
+      <span className={`status-indicator status-indicator-${state}`}>
+        {state === 'loading' ? (
+          <progress
+            className="embedding-spinner"
+            aria-label={`${label}: ${message}`}
+          />
+        ) : (
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {state === 'ready' ? (
+              <path d="m5 12 4 4L19 6" />
+            ) : (
+              <path d="m6 6 12 12M18 6 6 18" />
+            )}
+          </svg>
+        )}
+      </span>
+      <span className="status-row-copy">
+        <span className="status-row-label">{label}</span>
+        <span className="status-row-message" aria-live="polite">
+          {message}
+        </span>
+      </span>
+    </li>
+  );
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -12,7 +57,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
-  return 'The embedding service could not be initialized.';
+  return 'An unexpected error occurred.';
 }
 
 function formatEstimatedTimeRemaining(milliseconds: number): string {
@@ -21,17 +66,17 @@ function formatEstimatedTimeRemaining(milliseconds: number): string {
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
 
-  if (hours > 0) return `about ${hours}h ${minutes}m`;
-  if (minutes > 0) return `about ${minutes}m ${seconds}s`;
-  return `about ${seconds}s`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
 }
 
 function App() {
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [pageUrl, setPageUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [status, setStatus] = useState('Waiting for page content…');
+  const [isLoading, setIsLoading] = useState(false);
+  const [pageState, setPageState] = useState<PageState>('idle');
+  const [pageError, setPageError] = useState<string | null>(null);
   const [embeddingServiceState, setEmbeddingServiceState] =
     useState<EmbeddingServiceState>('idle');
   const [embeddingServiceError, setEmbeddingServiceError] = useState<
@@ -50,7 +95,6 @@ function App() {
   >(null);
 
   const isMounted = useRef(false);
-  const panelWindowId = useRef<number | undefined>(undefined);
   const latestRequest = useRef(0);
   const lastEmbeddingRequestKey = useRef<string | null>(null);
   const embeddingStartedAt = useRef<number | null>(null);
@@ -85,6 +129,8 @@ function App() {
   const loadArticle = useCallback(async (tabId?: number) => {
     const requestId = ++latestRequest.current;
     lastEmbeddingRequestKey.current = null;
+    setPageState('collecting');
+    setPageError(null);
     setMarkdown(null);
     setPageUrl(null);
     setEmbeddingResultState('idle');
@@ -92,9 +138,7 @@ function App() {
     setEstimatedRemainingMs(null);
     embeddingStartedAt.current = null;
     setEmbeddingResultError(null);
-    setError(null);
     setIsLoading(true);
-    setStatus('Refreshing page content…');
 
     try {
       const tab =
@@ -111,8 +155,6 @@ function App() {
         throw new Error('No active browser tab was found.');
       }
 
-      panelWindowId.current ??= tab.windowId;
-
       const response: unknown = await browser.tabs.sendMessage(tab.id, {
         type: 'EXTRACT_ARTICLE',
       });
@@ -124,20 +166,21 @@ function App() {
       if (!isMounted.current || requestId !== latestRequest.current) return;
 
       if (response.ok) {
-        setStatus('Page content extracted successfully.');
+        setPageState('ready');
         setMarkdown(response.markdown);
         setPageUrl(response.pageUrl);
       } else {
-        setStatus('Failed to extract page content.');
-        setError(response.error);
+        setPageState('unsupported');
+        setPageError(response.error);
       }
       setIsLoading(false);
     } catch (requestError) {
       console.error('Failed to extract the current page:', requestError);
       if (isMounted.current && requestId === latestRequest.current) {
-        setStatus('Failed to extract the current page.');
-        setError(
-          'This page could not be read. Browser pages and other protected pages are not supported.',
+        setPageState('unsupported');
+        setPageError(
+          getErrorMessage(requestError) ||
+            'This browser page cannot be read by the extension.',
         );
         setIsLoading(false);
       }
@@ -172,7 +215,6 @@ function App() {
     setEstimatedRemainingMs(null);
     embeddingStartedAt.current = performance.now();
     setEmbeddingResultError(null);
-    setStatus('Creating embeddings for the extracted content…');
 
     let isCurrentRequest = true;
 
@@ -185,11 +227,7 @@ function App() {
           pageUrl,
         });
 
-        if (
-          isCurrentRequest &&
-          isRecord(response) &&
-          response.ok === false
-        ) {
+        if (isCurrentRequest && isRecord(response) && response.ok === false) {
           throw new Error(
             typeof response.error === 'string'
               ? response.error
@@ -205,7 +243,6 @@ function App() {
         setEmbeddingProgress(null);
         setEstimatedRemainingMs(null);
         embeddingStartedAt.current = null;
-        setStatus('Failed to generate embeddings.');
       }
     }
 
@@ -219,27 +256,11 @@ function App() {
   useEffect(() => {
     isMounted.current = true;
 
-    function handleTabActivated({
-      tabId,
-      windowId,
-    }: {
-      tabId: number;
-      windowId: number;
-    }) {
-      if (windowId === panelWindowId.current) {
-        void loadArticle(tabId);
-      }
-    }
-
-    browser.tabs.onActivated.addListener(handleTabActivated);
-    void loadArticle();
-
     return () => {
       isMounted.current = false;
       latestRequest.current += 1;
-      browser.tabs.onActivated.removeListener(handleTabActivated);
     };
-  }, [loadArticle]);
+  }, []);
 
   useEffect(() => {
     function handleEmbeddingStatus(message: unknown) {
@@ -274,22 +295,13 @@ function App() {
             const elapsedMs =
               startedAt === null ? 0 : performance.now() - startedAt;
             const remainingMs =
-              progressFraction > 0 &&
-              progressFraction < 1 &&
-              elapsedMs > 0
+              progressFraction > 0 && progressFraction < 1 && elapsedMs > 0
                 ? (elapsedMs * (1 - progressFraction)) / progressFraction
                 : null;
 
             setEmbeddingProgress(progress);
             setEstimatedRemainingMs(remainingMs);
             setEmbeddingResultState('loading');
-            setStatus(
-              remainingMs !== null
-                ? `Embedding page chunks: ${progress}% · ${formatEstimatedTimeRemaining(remainingMs)} remaining`
-                : progress >= 100
-                  ? 'Embedding page chunks: 100% · finalizing…'
-                  : `Embedding page chunks: ${progress}% · estimating remaining time…`,
-            );
           }
           break;
         case 'complete':
@@ -300,7 +312,6 @@ function App() {
           setEmbeddingProgress(100);
           setEstimatedRemainingMs(null);
           embeddingStartedAt.current = null;
-          setStatus('Embeddings generated and saved successfully.');
           break;
         case 'error': {
           const errorMessage =
@@ -309,12 +320,13 @@ function App() {
               : 'The embedding service could not be initialized.';
           setEmbeddingServiceState('error');
           setEmbeddingServiceError(errorMessage);
-          setEmbeddingResultState('error');
-          setEmbeddingResultError(errorMessage);
-          setEmbeddingProgress(null);
-          setEstimatedRemainingMs(null);
-          embeddingStartedAt.current = null;
-          setStatus('Failed to generate embeddings.');
+          if (embeddingStartedAt.current !== null) {
+            setEmbeddingResultState('error');
+            setEmbeddingResultError(errorMessage);
+            setEmbeddingProgress(null);
+            setEstimatedRemainingMs(null);
+            embeddingStartedAt.current = null;
+          }
           break;
         }
       }
@@ -326,132 +338,101 @@ function App() {
     };
   }, []);
 
-  const emptyMessage = isLoading
-    ? 'Waiting for page content…'
-    : (error ?? 'No article content available.');
   const embeddingServiceMessage =
     embeddingServiceState === 'initializing'
-      ? 'Initializing the embedding model…'
+      ? 'Not Ready · Initializing…'
       : embeddingServiceState === 'ready'
-        ? 'Embedding model is ready.'
+        ? 'Ready'
         : embeddingServiceState === 'error'
-          ? (embeddingServiceError ?? 'Embedding model initialization failed.')
-          : 'Embedding model is not initialized.';
-  const embeddingResultMessage =
+          ? `Not Ready · ${embeddingServiceError ?? 'Initialization failed.'}`
+          : 'Not Ready';
+  const embeddingServiceIndicator: StatusIndicatorState =
+    embeddingServiceState === 'initializing'
+      ? 'loading'
+      : embeddingServiceState === 'ready'
+        ? 'ready'
+        : embeddingServiceState === 'error'
+          ? 'error'
+          : 'idle';
+  const pageMessage =
+    pageState === 'collecting'
+      ? 'Collecting data'
+      : pageState === 'ready'
+        ? 'Data collected'
+        : pageState === 'unsupported'
+          ? `Page Not supported${pageError ? ` · ${pageError}` : ''}`
+          : 'Click Process button to start';
+  const pageIndicator: StatusIndicatorState =
+    pageState === 'collecting'
+      ? 'loading'
+      : pageState === 'ready'
+        ? 'ready'
+        : pageState === 'unsupported'
+          ? 'error'
+          : 'idle';
+  const embeddingMessage =
     embeddingResultState === 'loading'
-      ? embeddingProgress === null
-        ? 'Generating embeddings…'
-        : `${Math.round(embeddingProgress)}% complete${
-            estimatedRemainingMs === null
-              ? embeddingProgress < 100
-                ? ' · estimating remaining time'
-                : ''
-              : ` · ${formatEstimatedTimeRemaining(estimatedRemainingMs)} remaining`
-          }`
-      : embeddingResultState === 'error'
-        ? (embeddingResultError ?? 'Embedding generation failed.')
-        : embeddingResultState === 'ready'
-          ? 'Embeddings saved to the local database.'
-          : markdown === null
-            ? emptyMessage
-            : embeddingServiceState === 'error'
-              ? (embeddingServiceError ?? 'The embedding model is unavailable.')
-              : embeddingServiceState !== 'ready'
-                ? 'Waiting for the embedding model…'
-                : 'Waiting for embedding results…';
+      ? `In progress • ${Math.round(embeddingProgress ?? 0)}% • ${
+          estimatedRemainingMs === null
+            ? 'estimating time…'
+            : `${formatEstimatedTimeRemaining(estimatedRemainingMs)} remaining`
+        }`
+      : embeddingResultState === 'ready'
+        ? 'Ready'
+        : embeddingResultState === 'error'
+          ? `Failed · ${embeddingResultError ?? 'Embedding failed.'}`
+          : pageState === 'ready' && embeddingServiceState === 'error'
+            ? `Not Ready · ${embeddingServiceError ?? 'Embedding service unavailable.'}`
+          : 'Waiting for content';
+  const embeddingIndicator: StatusIndicatorState =
+    embeddingResultState === 'loading'
+      ? 'loading'
+      : embeddingResultState === 'ready'
+        ? 'ready'
+        : embeddingResultState === 'error'
+          ? 'error'
+          : 'idle';
 
   return (
     <main className="reader">
       <header className="reader-header">
         <p className="eyebrow">ASK THIS PAGE AI</p>
         <h1>Page reader</h1>
-        <p className="status" aria-live={error ? 'assertive' : 'polite'}>
-          {isLoading
-            ? 'Converting page to Markdown…'
-            : error
-              ? error
-              : 'Markdown ready.'}
-        </p>
       </header>
-
-      <section
-        className="content-card embedding-card"
-        aria-labelledby="embedding-status-title"
-      >
-        <div
-          className={`embedding-card-content embedding-card-${embeddingServiceState}`}
-        >
-          <div className="embedding-indicator">
-            {embeddingServiceState === 'initializing' ? (
-              <progress
-                className="embedding-spinner"
-                aria-label="Initializing embedding model"
-              />
-            ) : embeddingServiceState === 'ready' ? (
-              <svg
-                className="embedding-ready-icon"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M13 5H5v14h14v-8M8.5 12.5l3 3L21 6" />
-              </svg>
-            ) : embeddingServiceState === 'error' ? (
-              <span className="embedding-error-icon" aria-hidden="true">
-                !
-              </span>
-            ) : (
-              <span className="embedding-idle-icon" aria-hidden="true" />
-            )}
-          </div>
-          <div className="embedding-card-copy">
-            <h2 id="embedding-status-title">Embedding service</h2>
-            <p
-              role="status"
-              aria-live={
-                embeddingServiceState === 'error' ? 'assertive' : 'polite'
-              }
-            >
-              {embeddingServiceMessage}
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <button
-          type="button"
-          className="card-button"
-          onClick={() => void loadArticle()}
-          disabled={isLoading}
-        >
-          {isLoading ? 'Refreshing…' : 'Refresh'}
-        </button>
-      </section>
 
       <section className="content-card" aria-labelledby="status-title">
         <div className="card-heading">
-          <div>
-            <h2 id="status-title">Status</h2>
-            <p aria-live="polite">{status}</p>
-          </div>
+          <h2 id="status-title">Status</h2>
         </div>
+        <ul className="processing-status-list">
+          <StatusRow
+            label="Embedding service"
+            message={embeddingServiceMessage}
+            state={embeddingServiceIndicator}
+          />
+          <StatusRow
+            label="Web page"
+            message={pageMessage}
+            state={pageIndicator}
+          />
+          <StatusRow
+            label="Embeddings"
+            message={embeddingMessage}
+            state={embeddingIndicator}
+          />
+        </ul>
       </section>
 
-      <section className="content-card" aria-labelledby="embedding-status-title">
-        <div className="card-heading">
-          <div>
-            <h2 id="embedding-status-title">Embedding Status</h2>
-            <p>Generation and local storage status</p>
-          </div>
-          <span className="content-label">STATUS</span>
-        </div>
-        <pre className="content-box raw-content">{embeddingResultMessage}</pre>
-      </section>
+      <button
+        type="button"
+        className="card-button"
+        onClick={() => void loadArticle()}
+        disabled={isLoading || embeddingResultState === 'loading'}
+      >
+        {isLoading || embeddingResultState === 'loading'
+          ? 'Processing…'
+          : 'Process'}
+      </button>
     </main>
   );
 }
