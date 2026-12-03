@@ -5,47 +5,8 @@ import { isArticleResponse } from '../../utils/article-messaging';
 type EmbeddingServiceState = 'idle' | 'initializing' | 'ready' | 'error';
 type EmbeddingResultState = 'idle' | 'loading' | 'ready' | 'error';
 
-interface PageEmbeddingRecord {
-  id: string;
-  text: string;
-  embedding: number[];
-  metadata: {
-    url: string;
-    chunkIndex: number;
-    timestamp: number;
-  };
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
-}
-
-function isNumberArray(value: unknown): value is number[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item: unknown) => typeof item === 'number' && Number.isFinite(item),
-    )
-  );
-}
-
-function isPageEmbeddingRecord(value: unknown): value is PageEmbeddingRecord {
-  if (!isRecord(value) || !isRecord(value.metadata)) return false;
-
-  return (
-    typeof value.id === 'string' &&
-    typeof value.text === 'string' &&
-    isNumberArray(value.embedding) &&
-    typeof value.metadata.url === 'string' &&
-    typeof value.metadata.chunkIndex === 'number' &&
-    typeof value.metadata.timestamp === 'number'
-  );
-}
-
-function isPageEmbeddingRecordArray(
-  value: unknown,
-): value is PageEmbeddingRecord[] {
-  return Array.isArray(value) && value.every(isPageEmbeddingRecord);
 }
 
 function getErrorMessage(error: unknown): string {
@@ -75,9 +36,6 @@ function App() {
     useState<EmbeddingServiceState>('idle');
   const [embeddingServiceError, setEmbeddingServiceError] = useState<
     string | null
-  >(null);
-  const [embeddingResult, setEmbeddingResult] = useState<
-    PageEmbeddingRecord[] | null
   >(null);
   const [embeddingResultState, setEmbeddingResultState] =
     useState<EmbeddingResultState>('idle');
@@ -129,7 +87,6 @@ function App() {
     lastEmbeddingRequestKey.current = null;
     setMarkdown(null);
     setPageUrl(null);
-    setEmbeddingResult(null);
     setEmbeddingResultState('idle');
     setEmbeddingProgress(null);
     setEstimatedRemainingMs(null);
@@ -210,7 +167,6 @@ function App() {
     if (lastEmbeddingRequestKey.current === requestKey) return;
 
     lastEmbeddingRequestKey.current = requestKey;
-    setEmbeddingResult(null);
     setEmbeddingResultState('loading');
     setEmbeddingProgress(0);
     setEstimatedRemainingMs(null);
@@ -339,25 +295,12 @@ function App() {
         case 'complete':
           setEmbeddingServiceState('ready');
           setEmbeddingServiceError(null);
-          if (isPageEmbeddingRecordArray(message.records)) {
-            setEmbeddingResult(message.records);
-            setEmbeddingResultState('ready');
-            setEmbeddingResultError(null);
-            setEmbeddingProgress(100);
-            setEstimatedRemainingMs(null);
-            embeddingStartedAt.current = null;
-            setStatus('Embeddings generated successfully.');
-          } else {
-            setEmbeddingResult(null);
-            setEmbeddingResultState('error');
-            setEmbeddingResultError(
-              'The embedding service returned invalid embedding records.',
-            );
-            setEmbeddingProgress(null);
-            setEstimatedRemainingMs(null);
-            embeddingStartedAt.current = null;
-            setStatus('Failed to generate embeddings.');
-          }
+          setEmbeddingResultState('ready');
+          setEmbeddingResultError(null);
+          setEmbeddingProgress(100);
+          setEstimatedRemainingMs(null);
+          embeddingStartedAt.current = null;
+          setStatus('Embeddings generated and saved successfully.');
           break;
         case 'error': {
           const errorMessage =
@@ -407,8 +350,8 @@ function App() {
           }`
       : embeddingResultState === 'error'
         ? (embeddingResultError ?? 'Embedding generation failed.')
-        : embeddingResultState === 'ready' && embeddingResult !== null
-          ? JSON.stringify(embeddingResult, null, 2)
+        : embeddingResultState === 'ready'
+          ? 'Embeddings saved to the local database.'
           : markdown === null
             ? emptyMessage
             : embeddingServiceState === 'error'
@@ -499,26 +442,13 @@ function App() {
         </div>
       </section>
 
-      <section className="content-card" aria-labelledby="raw-markdown-title">
+      <section className="content-card" aria-labelledby="embedding-status-title">
         <div className="card-heading">
           <div>
-            <h2 id="raw-markdown-title">Raw Markdown</h2>
-            <p>Markdown returned by the page extractor</p>
+            <h2 id="embedding-status-title">Embedding Status</h2>
+            <p>Generation and local storage status</p>
           </div>
-          <span className="content-label">MARKDOWN</span>
-        </div>
-        <pre className="content-box raw-content">
-          {markdown ?? emptyMessage}
-        </pre>
-      </section>
-
-      <section className="content-card" aria-labelledby="embedding-results-title">
-        <div className="card-heading">
-          <div>
-            <h2 id="embedding-results-title">Embedding Results</h2>
-            <p>Vector generated from the current page</p>
-          </div>
-          <span className="content-label">VECTOR</span>
+          <span className="content-label">STATUS</span>
         </div>
         <pre className="content-box raw-content">{embeddingResultMessage}</pre>
       </section>

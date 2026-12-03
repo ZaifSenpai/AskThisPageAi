@@ -30,7 +30,7 @@ export default defineConfig({
       extension_pages:
         "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
     },
-    permissions: ['sidePanel', 'offscreen'],
+    permissions: ['sidePanel', 'offscreen', 'unlimitedStorage'],
     web_accessible_resources: [
       {
         resources: ['wasm/*.wasm', 'wasm/*.mjs'],

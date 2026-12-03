@@ -3,17 +3,10 @@ import {
   env,
   FeatureExtractionPipeline,
 } from '@huggingface/transformers';
-
-interface PageEmbeddingRecord {
-  id: string;
-  text: string;
-  embedding: number[];
-  metadata: {
-    url: string;
-    chunkIndex: number;
-    timestamp: number;
-  };
-}
+import {
+  saveEmbeddingsToDB,
+  type VectorInputRecord,
+} from '../utils/vectorStore';
 
 const EMBEDDING_BATCH_SIZE = 8;
 const MAX_CHUNK_CHARACTERS = 1000;
@@ -143,7 +136,7 @@ export default defineUnlistedScript(() => {
     rawMarkdown: string,
     pageUrl: string,
     batchSize = EMBEDDING_BATCH_SIZE,
-  ): Promise<PageEmbeddingRecord[]> {
+  ): Promise<VectorInputRecord[]> {
     if (!Number.isInteger(batchSize) || batchSize < 1) {
       throw new Error('Embedding batch size must be a positive integer.');
     }
@@ -155,8 +148,7 @@ export default defineUnlistedScript(() => {
     }
 
     const model = await initModel();
-    const records: PageEmbeddingRecord[] = [];
-    const timestamp = Date.now();
+    const records: VectorInputRecord[] = [];
 
     for (let i = 0; i < chunks.length; i += batchSize) {
       const batchChunks = chunks.slice(i, i + batchSize);
@@ -195,7 +187,6 @@ export default defineUnlistedScript(() => {
           metadata: {
             url: sourceUrl,
             chunkIndex,
-            timestamp,
           },
         });
       }
@@ -236,7 +227,8 @@ export default defineUnlistedScript(() => {
           message.text,
           message.pageUrl,
         );
-        await sendStatus('complete', { records });
+        await saveEmbeddingsToDB(records);
+        await sendStatus('complete');
         return;
       }
 
