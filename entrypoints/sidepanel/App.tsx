@@ -12,6 +12,7 @@ import { Check, Send, Settings, X } from 'lucide-react';
 
 import { isArticleResponse } from '../../utils/article-messaging';
 import {
+  clearChatHistory,
   getChatHistoryPage,
   saveChatHistoryPair,
   type CompleteChatHistoryPair,
@@ -102,8 +103,7 @@ function ChatMessageItem({ message, role }: ChatMessageItemProps) {
     <div className={`chat-message chat-message-${role}${errorClass}`}>
       <p className="chat-message-content">{message.content}</p>
       <div className="chat-message-meta">
-        <span>{role === 'user' ? 'You' : message.model || 'Gemini'}</span>
-        •
+        <span>{role === 'user' ? 'You' : message.model || 'Gemini'}</span>•
         <time dateTime={message.timestamp.toISOString()}>
           {formatChatTimestamp(message.timestamp)}
         </time>
@@ -120,6 +120,12 @@ function App() {
     null,
   );
   const [settingsSaveError, setSettingsSaveError] = useState<string | null>(
+    null,
+  );
+  const [isClearHistoryDialogOpen, setIsClearHistoryDialogOpen] =
+    useState(false);
+  const [isClearingHistory, setIsClearingHistory] = useState(false);
+  const [clearHistoryError, setClearHistoryError] = useState<string | null>(
     null,
   );
   const [settingsDraft, setSettingsDraft] = useState({
@@ -159,6 +165,7 @@ function App() {
 
   const isMounted = useRef(false);
   const settingsDialogRef = useRef<HTMLDialogElement>(null);
+  const clearHistoryDialogRef = useRef<HTMLDialogElement>(null);
   const geminiApiKeyInputRef = useRef<HTMLInputElement>(null);
   const chatMessageListRef = useRef<HTMLOListElement>(null);
   const previousChatScrollHeight = useRef<number | null>(null);
@@ -314,6 +321,13 @@ function App() {
     }
   }, [isLoadingSettings, isSavingSettings, isSettingsOpen, settingsLoadError]);
 
+  useEffect(() => {
+    if (!isClearHistoryDialogOpen) return;
+
+    const dialog = clearHistoryDialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, [isClearHistoryDialogOpen]);
+
   const openSettings = async () => {
     shouldFocusGeminiApiKeyRef.current = true;
     setSettingsDraft({ geminiApiKey: '', geminiModel: '' });
@@ -358,6 +372,49 @@ function App() {
       dialog.close();
     } else {
       setIsSettingsOpen(false);
+    }
+  };
+
+  const openClearHistoryDialog = () => {
+    setClearHistoryError(null);
+    setIsClearHistoryDialogOpen(true);
+  };
+
+  const closeClearHistoryDialog = () => {
+    if (isClearingHistory) return;
+
+    setClearHistoryError(null);
+    setIsClearHistoryDialogOpen(false);
+    clearHistoryDialogRef.current?.close();
+  };
+
+  const confirmClearHistory = async () => {
+    if (
+      isClearingHistory ||
+      isLoadingChatHistory ||
+      isLoadingOlderMessages ||
+      isSendingMessage
+    ) {
+      return;
+    }
+
+    setIsClearingHistory(true);
+    setClearHistoryError(null);
+    try {
+      await clearChatHistory();
+      setPairs([]);
+      setPendingUserMessage(null);
+      setHasOlderMessages(false);
+      setChatHistoryError(null);
+      setIsClearHistoryDialogOpen(false);
+      clearHistoryDialogRef.current?.close();
+    } catch (error) {
+      console.error('Failed to clear chat history:', error);
+      setClearHistoryError(
+        `Could not clear chat history. ${getErrorMessage(error)}`,
+      );
+    } finally {
+      setIsClearingHistory(false);
     }
   };
 
@@ -994,6 +1051,21 @@ function App() {
 
             <div className="settings-actions">
               <button
+                className="settings-button settings-button-danger settings-clear-history-button"
+                disabled={
+                  isLoadingChatHistory ||
+                  isLoadingOlderMessages ||
+                  isSendingMessage ||
+                  isClearingHistory
+                }
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={isClearHistoryDialogOpen}
+                onClick={openClearHistoryDialog}
+              >
+                Clear Chat History
+              </button>
+              <button
                 className="settings-button settings-button-secondary"
                 disabled={isSavingSettings}
                 onClick={closeSettings}
@@ -1014,6 +1086,57 @@ function App() {
               </button>
             </div>
           </form>
+        </dialog>
+      )}
+
+      {isClearHistoryDialogOpen && (
+        <dialog
+          ref={clearHistoryDialogRef}
+          className="settings-dialog"
+          aria-labelledby="clear-history-dialog-title"
+          aria-describedby="clear-history-dialog-description"
+          aria-busy={isClearingHistory}
+          onClose={() => {
+            setIsClearHistoryDialogOpen(false);
+            setClearHistoryError(null);
+          }}
+          onCancel={(event) => {
+            if (isClearingHistory) event.preventDefault();
+          }}
+        >
+          <header className="settings-dialog-header">
+            <h1 id="clear-history-dialog-title">Clear chat history?</h1>
+          </header>
+          <p
+            id="clear-history-dialog-description"
+            className="settings-storage-note"
+          >
+            This will permanently delete all saved chat history.
+          </p>
+          {clearHistoryError && (
+            <p className="settings-message settings-message-error" role="alert">
+              {clearHistoryError}
+            </p>
+          )}
+          <div className="settings-actions">
+            <button
+              className="settings-button settings-button-secondary"
+              disabled={isClearingHistory}
+              onClick={closeClearHistoryDialog}
+              type="button"
+              autoFocus
+            >
+              Cancel
+            </button>
+            <button
+              className="settings-button settings-button-danger"
+              disabled={isClearingHistory}
+              onClick={() => void confirmClearHistory()}
+              type="button"
+            >
+              {isClearingHistory ? 'Clearing…' : 'Clear'}
+            </button>
+          </div>
         </dialog>
       )}
     </main>

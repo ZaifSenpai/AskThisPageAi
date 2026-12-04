@@ -295,6 +295,19 @@ export async function saveChatHistoryPair(
   await completion;
 }
 
+export async function clearChatHistory(): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(PAIR_STORE_NAME, 'readwrite');
+  const completion = new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transactionError(transaction));
+    transaction.onabort = () => reject(transactionError(transaction));
+  });
+
+  transaction.objectStore(PAIR_STORE_NAME).clear();
+  await completion;
+}
+
 export async function getChatHistoryPage(
   before?: ChatHistoryCursor,
 ): Promise<ChatHistoryPage> {
