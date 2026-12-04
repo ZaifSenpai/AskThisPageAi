@@ -12,11 +12,11 @@ The content script runs on HTTP and HTTPS pages. Browser-internal and other prot
   Markdown.
 - [x] Split Markdown into chunks and generate embeddings.
 - [x] Store embeddings in an Orama vector index persisted to IndexedDB.
+- [x] Build the chat UI in the side panel.
+- [x] Integrate Gemini using `@google/genai`.
 
 ### In progress
 
-- [ ] Build the chat UI in the side panel.
-- [ ] Integrate Gemini using `@google/genai`.
 - [ ] Connect RAG retrieval to Gemini chat.
 
 ## Development

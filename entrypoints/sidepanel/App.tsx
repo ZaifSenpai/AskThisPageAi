@@ -6,20 +6,31 @@ import {
   type FormEvent,
   type MouseEvent,
 } from 'react';
-import { Check, Settings, X } from 'lucide-react';
+import { Check, Send, Settings, X } from 'lucide-react';
 
 import { isArticleResponse } from '../../utils/article-messaging';
+import { sendAgentMessage } from './chatService';
 
 type EmbeddingServiceState = 'idle' | 'initializing' | 'ready' | 'error';
 type EmbeddingResultState = 'idle' | 'loading' | 'ready' | 'error';
 type PageState = 'idle' | 'collecting' | 'ready' | 'unsupported';
 type StatusIndicatorState = 'idle' | 'loading' | 'ready' | 'error';
+type ChatMessageRole = 'user' | 'assistant';
+
+interface ChatMessage {
+  id: string;
+  role: ChatMessageRole;
+  content: string;
+  timestamp: Date;
+}
 
 interface StatusRowProps {
   label: string;
   message: string;
   state: StatusIndicatorState;
 }
+
+const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 
 function StatusRow({ label, message, state }: StatusRowProps) {
   return (
@@ -30,12 +41,10 @@ function StatusRow({ label, message, state }: StatusRowProps) {
             className="embedding-spinner"
             aria-label={`${label}: ${message}`}
           />
+        ) : state === 'ready' ? (
+          <Check aria-hidden="true" />
         ) : (
-          state === 'ready' ? (
-            <Check aria-hidden="true" />
-          ) : (
-            <X aria-hidden="true" />
-          )
+          <X aria-hidden="true" />
         )}
       </span>
       <span className="status-row-copy">
@@ -69,6 +78,13 @@ function formatEstimatedTimeRemaining(milliseconds: number): string {
   return `${seconds}s`;
 }
 
+function formatChatTimestamp(timestamp: Date): string {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(timestamp);
+}
+
 function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isLoadingSettings, setIsLoadingSettings] = useState(false);
@@ -83,6 +99,10 @@ function App() {
     geminiApiKey: '',
     geminiModel: '',
   });
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [pageUrl, setPageUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -107,9 +127,61 @@ function App() {
 
   const isMounted = useRef(false);
   const settingsDialogRef = useRef<HTMLDialogElement>(null);
+  const geminiApiKeyInputRef = useRef<HTMLInputElement>(null);
+  const chatMessageListRef = useRef<HTMLOListElement>(null);
   const latestRequest = useRef(0);
   const lastEmbeddingRequestKey = useRef<string | null>(null);
   const embeddingStartedAt = useRef<number | null>(null);
+  const shouldFocusGeminiApiKeyRef = useRef(false);
+
+  const handleAIResponse = useCallback(async (message: string) => {
+    const response = await sendAgentMessage(message);
+    setMessages((currentMessages) => [
+      ...currentMessages,
+      {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: response,
+        timestamp: new Date(),
+      },
+    ]);
+  }, []);
+
+  const handleUserInput = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const message = chatInput.trim();
+      if (!message || isSendingMessage) return;
+
+      setChatError(null);
+      setChatInput('');
+      setMessages((currentMessages) => [
+        ...currentMessages,
+        {
+          id: crypto.randomUUID(),
+          role: 'user',
+          content: message,
+          timestamp: new Date(),
+        },
+      ]);
+      setIsSendingMessage(true);
+
+      try {
+        await handleAIResponse(message);
+      } catch (error) {
+        console.error('Failed to get an AI agent response:', error);
+        setChatError('The AI agent could not respond. Please try again.');
+      } finally {
+        setIsSendingMessage(false);
+      }
+    },
+    [chatInput, handleAIResponse, isSendingMessage],
+  );
+
+  useEffect(() => {
+    const messageList = chatMessageListRef.current;
+    if (messageList) messageList.scrollTop = messageList.scrollHeight;
+  }, [messages]);
 
   useEffect(() => {
     if (!isSettingsOpen) return;
@@ -119,9 +191,19 @@ function App() {
 
     dialog.setAttribute('closedby', isSavingSettings ? 'none' : 'any');
     if (!dialog.open) dialog.showModal();
-  }, [isSavingSettings, isSettingsOpen]);
+    if (!isLoadingSettings && shouldFocusGeminiApiKeyRef.current) {
+      shouldFocusGeminiApiKeyRef.current = false;
+      if (!settingsLoadError) geminiApiKeyInputRef.current?.focus();
+    }
+  }, [
+    isLoadingSettings,
+    isSavingSettings,
+    isSettingsOpen,
+    settingsLoadError,
+  ]);
 
   const openSettings = async () => {
+    shouldFocusGeminiApiKeyRef.current = true;
     setSettingsDraft({ geminiApiKey: '', geminiModel: '' });
     setSettingsLoadError(null);
     setSettingsSaveError(null);
@@ -558,6 +640,90 @@ function App() {
           : 'Process'}
       </button>
 
+      <section
+        className="content-card chat-section"
+        aria-labelledby="chat-title"
+      >
+        <div className="card-heading chat-heading">
+          <div>
+            <h2 id="chat-title">AI chat</h2>
+            <p>Ask a question about this page.</p>
+          </div>
+        </div>
+
+        <ol
+          ref={chatMessageListRef}
+          className="chat-message-list"
+          aria-label="Conversation"
+          aria-live="polite"
+          aria-busy={isSendingMessage}
+          role="list"
+        >
+          {messages.length === 0 ? (
+            <li className="chat-empty-state">
+              Your conversation will appear here.
+            </li>
+          ) : (
+            messages.map((message) => (
+              <li
+                className={`chat-message chat-message-${message.role}`}
+                key={message.id}
+              >
+                <p className="chat-message-content">{message.content}</p>
+                <div className="chat-message-meta">
+                  <span>{message.role === 'user' ? 'You' : 'AI'}</span>
+                  <time dateTime={message.timestamp.toISOString()}>
+                    {formatChatTimestamp(message.timestamp)}
+                  </time>
+                </div>
+              </li>
+            ))
+          )}
+        </ol>
+
+        {isSendingMessage && (
+          <p className="chat-thinking-indicator" role="status">
+            <progress
+              className="embedding-spinner"
+              aria-label="AI agent is responding"
+            />
+            <span>AI is thinking…</span>
+          </p>
+        )}
+
+        {chatError && (
+          <p className="chat-error" role="alert">
+            {chatError}
+          </p>
+        )}
+
+        <form
+          className="chat-composer"
+          aria-label="Send a message"
+          onSubmit={(event) => void handleUserInput(event)}
+        >
+          <label className="visually-hidden" htmlFor="chat-input">
+            Message
+          </label>
+          <input
+            id="chat-input"
+            name="message"
+            onChange={(event) => setChatInput(event.currentTarget.value)}
+            placeholder="Type a message…"
+            type="text"
+            value={chatInput}
+          />
+          <button
+            className="chat-send-button"
+            type="submit"
+            aria-label={isSendingMessage ? 'Sending message' : 'Send message'}
+            disabled={isSendingMessage || !chatInput.trim()}
+          >
+            <Send aria-hidden="true" size={18} />
+          </button>
+        </form>
+      </section>
+
       {isSettingsOpen && (
         <dialog
           ref={settingsDialogRef}
@@ -583,6 +749,7 @@ function App() {
             <div className="settings-field">
               <label htmlFor="gemini-api-key">Gemini API key</label>
               <input
+                ref={geminiApiKeyInputRef}
                 autoComplete="new-password"
                 autoFocus
                 disabled={
@@ -604,6 +771,18 @@ function App() {
                 type="password"
                 value={settingsDraft.geminiApiKey}
               />
+              <p className="settings-api-link">
+                Get you Gemini API key from{' '}
+                <a
+                  href="https://aistudio.google.com/api-keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  tabIndex={-1}
+                >
+                  Google AI Studio
+                </a>
+                .
+              </p>
             </div>
 
             <div className="settings-field">
@@ -625,7 +804,16 @@ function App() {
                     geminiModel,
                   }));
                 }}
-                placeholder="Gemini model ID"
+                onKeyDown={(event) => {
+                  if (event.key === 'Tab' && !event.currentTarget.value) {
+                    event.preventDefault();
+                    setSettingsDraft((current) => ({
+                      ...current,
+                      geminiModel: DEFAULT_MODEL,
+                    }));
+                  }
+                }}
+                placeholder={DEFAULT_MODEL}
                 spellCheck={false}
                 type="text"
                 value={settingsDraft.geminiModel}
