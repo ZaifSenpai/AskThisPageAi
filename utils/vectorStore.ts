@@ -93,12 +93,43 @@ export async function saveEmbeddingsToDB(
   await set(DB_STORAGE_KEY, exportedIndex);
 }
 
+function extractSearchKeywords(rawQuery: string): string {
+  const stopWords = new Set([
+    'what',
+    'is',
+    'the',
+    'a',
+    'an',
+    'of',
+    'for',
+    'to',
+    'in',
+    'on',
+    'how',
+    'tell',
+    'me',
+    'about',
+    'find',
+    'get',
+    'show',
+  ]);
+
+  return rawQuery
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, ' ') // Remove ?, !, ., quotes, etc.
+    .split(/\s+/)
+    .filter((word) => word.length > 0 && !stopWords.has(word))
+    .join(' ');
+}
+
 // 4. Retrieve top matching chunks for a query vector
 export async function searchVectorDB(
+  queryText: string,
   queryEmbedding: number[],
   limit: number = 2,
 ): Promise<VectorSearchResult[]> {
   const db = await getVectorDB();
+  const cleanedTerm = extractSearchKeywords(queryText) || queryText;
 
   const totalDocs = await count(db);
 
@@ -108,12 +139,19 @@ export async function searchVectorDB(
   }
 
   const results = await search(db, {
-    mode: 'vector',
+    mode: 'hybrid',
+    term: cleanedTerm,
+    properties: ['text'],
+    threshold: 0,
     vector: {
       value: queryEmbedding,
       property: 'embedding',
     },
-    similarity: 0.3,
+    similarity: 0.25,
+    hybridWeights: {
+      text: 0.6,
+      vector: 0.4,
+    },
     limit,
   });
 

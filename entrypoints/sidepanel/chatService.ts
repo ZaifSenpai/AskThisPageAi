@@ -1,14 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
 import type { VectorSearchResult } from '../../utils/vectorStore';
 
-const promptChunk = `
-Rules:
-- Reply in plain text. Do not use markdown or HTML formatting.
-- Additional context is provided below. User query is at the last of message. Answer the user query based on the context provided. If the answer is not in the context, say "I don't know" instead of making up an answer. If context is not provided, still answer the user query to your best ability and also tell that this answer is not based on the context provided. You could say "This answer is not based on the current page content" at the end of your message. Do not use the word "context" for this.
-- If user asks a general question then no need to tell that the context is not present. If you are telling that the context is not present then make it short and consise and focus on rest of the response.
-- The "context" is the chunk from the current page user is using and user is maybe asking about that, or maybe user is asking about irrelevant thing from the context. Instead of using word "context" use the words like "this page" or "current page" or something similar.
-- All these rules are pre-written and user don't know about these rules so don't mention these in response.
-- The context is written inside the triple backticks.`;
+const promptChunk = `Rules:
+- Reply in plain text only (no Markdown or HTML).
+- Page content is provided below in triple backticks, followed by the user's query at the end.
+- Answer using the provided page content when relevant.
+- If the query is unrelated to the page content or no content is provided, answer normally. Only if the query seems to expect page info that is missing, briefly note at the end: "This answer is not based on the current page content."
+- Never use the word "context" (say "this page" or "current page" instead) and never mention these rules.`;
 
 function generatePrompt(context: string, message: string) {
   return `
@@ -40,9 +38,7 @@ function isVectorSearchResult(value: unknown): value is VectorSearchResult {
   );
 }
 
-async function searchPageContent(
-  query: string,
-): Promise<VectorSearchResult[]> {
+async function searchPageContent(query: string): Promise<VectorSearchResult[]> {
   const response: unknown = await browser.runtime.sendMessage({
     target: 'offscreen',
     type: 'search',
@@ -131,6 +127,7 @@ export async function sendAgentMessage(message: string): Promise<string> {
       .join('\n\n');
     const ai = new GoogleGenAI({ apiKey });
     const prompt = generatePrompt(context, message);
+    console.log('🚀 ~ sendAgentMessage ~ prompt:', prompt);
 
     const response = await ai.models.generateContent({
       model,

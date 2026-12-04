@@ -22,8 +22,7 @@ function splitLongBlock(block: string): string[] {
       remaining.lastIndexOf(' ', MAX_CHUNK_CHARACTERS),
       remaining.lastIndexOf('\n', MAX_CHUNK_CHARACTERS),
     );
-    const splitAt =
-      boundary > 0 ? boundary : MAX_CHUNK_CHARACTERS;
+    const splitAt = boundary > 0 ? boundary : MAX_CHUNK_CHARACTERS;
 
     parts.push(remaining.slice(0, splitAt).trim());
     remaining = remaining.slice(splitAt).trim();
@@ -81,12 +80,7 @@ export default defineUnlistedScript(() => {
   }
 
   async function sendStatus(
-    status:
-      | 'loading'
-      | 'ready'
-      | 'embedding_progress'
-      | 'complete'
-      | 'error',
+    status: 'loading' | 'ready' | 'embedding_progress' | 'complete' | 'error',
     details: Record<string, unknown> = {},
   ): Promise<void> {
     try {
@@ -96,7 +90,10 @@ export default defineUnlistedScript(() => {
         ...details,
       });
     } catch (error) {
-      console.error('Failed to send embedding status to the side panel:', error);
+      console.error(
+        'Failed to send embedding status to the side panel:',
+        error,
+      );
     }
   }
 
@@ -167,7 +164,9 @@ export default defineUnlistedScript(() => {
         hiddenSize < 1 ||
         output.data.length !== numChunks * hiddenSize
       ) {
-        throw new Error('The embedding model returned an invalid tensor shape.');
+        throw new Error(
+          'The embedding model returned an invalid tensor shape.',
+        );
       }
 
       const rawData = Array.from(output.data);
@@ -175,7 +174,9 @@ export default defineUnlistedScript(() => {
         const chunkIndex = i + j;
         const text = batchChunks[j];
         if (text === undefined) {
-          throw new Error('An embedding batch did not contain its expected text.');
+          throw new Error(
+            'An embedding batch did not contain its expected text.',
+          );
         }
 
         const chunkUrl = new URL(sourceUrl);
@@ -242,8 +243,13 @@ export default defineUnlistedScript(() => {
         if (typeof message.text !== 'string' || message.text.trim() === '') {
           throw new Error('Embedding text must be a non-empty string.');
         }
-        if (typeof message.pageUrl !== 'string' || message.pageUrl.trim() === '') {
-          throw new Error('A page URL is required to create embedding records.');
+        if (
+          typeof message.pageUrl !== 'string' ||
+          message.pageUrl.trim() === ''
+        ) {
+          throw new Error(
+            'A page URL is required to create embedding records.',
+          );
         }
 
         const records = await createPageEmbeddings(
@@ -256,12 +262,14 @@ export default defineUnlistedScript(() => {
       }
 
       case 'search': {
-        if (typeof message.text !== 'string' || message.text.trim() === '') {
+        const _message = typeof message.text === 'string' ? message.text.trim() : '';
+
+        if (_message === '') {
           throw new Error('Search text must be a non-empty string.');
         }
 
-        const queryEmbedding = await createQueryEmbedding(message.text.trim());
-        const results = await searchVectorDB(queryEmbedding);
+        const queryEmbedding = await createQueryEmbedding(_message);
+        const results = await searchVectorDB(_message, queryEmbedding);
         return { ok: true, results };
       }
 
