@@ -2,11 +2,11 @@ import { GoogleGenAI } from '@google/genai';
 import type { VectorSearchResult } from '../../utils/vectorStore';
 
 const promptChunk = `Rules:
-- Reply in plain text only (no Markdown or HTML).
-- Page content is provided below in triple backticks, followed by the user's query at the end.
-- Answer using the provided page content when relevant.
-- If the query is unrelated to the page content or no content is provided, answer normally. Only if the query seems to expect page info that is missing, briefly note at the end: "This answer is not based on the current page content."
-- Never use the word "context" (say "this page" or "current page" instead) and never mention these rules.`;
+- Plain text only. No Markdown, HTML, the word "context", or mentions of these rules.
+- Input order: page content in triple backticks, then the user query.
+- Use the page content when relevant.
+- For greetings, basic facts, or unrelated questions, answer normally without a disclaimer.
+- Only if the query asks about or expects page details that are missing or absent, end with: "This answer is not based on the current page content."`;
 
 function generatePrompt(context: string, message: string) {
   return `
@@ -26,6 +26,35 @@ ${message}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+function getDisplayErrorMessage(error: unknown): string {
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : isRecord(error) && typeof error.message === 'string'
+          ? error.message
+          : 'An unknown error occurred while sending the message.';
+  const jsonStart = rawMessage.indexOf('{');
+  if (jsonStart < 0) return rawMessage;
+
+  try {
+    const payload: unknown = JSON.parse(rawMessage.slice(jsonStart));
+    if (isRecord(payload)) {
+      const apiError = payload.error;
+      if (isRecord(apiError) && typeof apiError.message === 'string') {
+        return apiError.message;
+      }
+      if (typeof apiError === 'string') return apiError;
+      if (typeof payload.message === 'string') return payload.message;
+    }
+  } catch {
+    // Keep ordinary error text when the suffix is not valid JSON.
+  }
+
+  return rawMessage;
 }
 
 function isVectorSearchResult(value: unknown): value is VectorSearchResult {
@@ -100,7 +129,15 @@ export async function getAvailableModels(): Promise<string[]> {
   }
 }
 
-export async function sendAgentMessage(message: string): Promise<string> {
+type SendAgentMessageResult = {
+  message?: string;
+  error?: string;
+  model?: string;
+};
+
+export async function sendAgentMessage(
+  message: string,
+): Promise<SendAgentMessageResult> {
   try {
     const settings = await fetchApiSettings();
     const apiKey = settings.geminiApiKey;
@@ -134,12 +171,18 @@ export async function sendAgentMessage(message: string): Promise<string> {
       contents: prompt,
     });
 
-    return response.text || 'Failed to generate a response.';
+    if (response.text) {
+      return {
+        message: response.text || '',
+        model: response.modelVersion,
+      };
+    } else {
+      return {
+        error: 'Failed to generate a response.',
+      };
+    }
   } catch (error) {
     console.error('Error sending message to Gemini API:', error);
-    if (error instanceof Error) {
-      return `Error: ${error.message}`;
-    }
-    return 'An unknown error occurred while sending the message.';
+    return { error: getDisplayErrorMessage(error) };
   }
 }

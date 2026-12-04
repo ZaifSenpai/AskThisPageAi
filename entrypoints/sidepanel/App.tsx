@@ -1,14 +1,23 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
   type MouseEvent,
 } from 'react';
 import { Check, Send, Settings, X } from 'lucide-react';
 
 import { isArticleResponse } from '../../utils/article-messaging';
+import {
+  getChatHistoryPage,
+  saveChatHistoryPair,
+  type CompleteChatHistoryPair,
+  type ChatHistoryMessage,
+  type ChatHistoryPair,
+} from '../../utils/chatHistoryStore';
 import { sendAgentMessage } from './chatService';
 
 type EmbeddingServiceState = 'idle' | 'initializing' | 'ready' | 'error';
@@ -17,11 +26,9 @@ type PageState = 'idle' | 'collecting' | 'ready' | 'unsupported';
 type StatusIndicatorState = 'idle' | 'loading' | 'ready' | 'error';
 type ChatMessageRole = 'user' | 'assistant';
 
-interface ChatMessage {
-  id: string;
+interface ChatMessageItemProps {
+  message: ChatHistoryMessage;
   role: ChatMessageRole;
-  content: string;
-  timestamp: Date;
 }
 
 interface StatusRowProps {
@@ -85,6 +92,26 @@ function formatChatTimestamp(timestamp: Date): string {
   }).format(timestamp);
 }
 
+function ChatMessageItem({ message, role }: ChatMessageItemProps) {
+  const errorClass =
+    role === 'assistant' && message.isError
+      ? ' chat-message-assistant-error'
+      : '';
+
+  return (
+    <div className={`chat-message chat-message-${role}${errorClass}`}>
+      <p className="chat-message-content">{message.content}</p>
+      <div className="chat-message-meta">
+        <span>{role === 'user' ? 'You' : message.model || 'Gemini'}</span>
+        •
+        <time dateTime={message.timestamp.toISOString()}>
+          {formatChatTimestamp(message.timestamp)}
+        </time>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isLoadingSettings, setIsLoadingSettings] = useState(false);
@@ -99,10 +126,15 @@ function App() {
     geminiApiKey: '',
     geminiModel: '',
   });
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [pairs, setPairs] = useState<ChatHistoryPair[]>([]);
+  const [pendingUserMessage, setPendingUserMessage] =
+    useState<ChatHistoryMessage | null>(null);
+  const [isLoadingChatHistory, setIsLoadingChatHistory] = useState(true);
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [chatHistoryError, setChatHistoryError] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [isSendingMessage, setIsSendingMessage] = useState(false);
-  const [chatError, setChatError] = useState<string | null>(null);
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [pageUrl, setPageUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -129,23 +161,11 @@ function App() {
   const settingsDialogRef = useRef<HTMLDialogElement>(null);
   const geminiApiKeyInputRef = useRef<HTMLInputElement>(null);
   const chatMessageListRef = useRef<HTMLOListElement>(null);
+  const previousChatScrollHeight = useRef<number | null>(null);
   const latestRequest = useRef(0);
   const lastEmbeddingRequestKey = useRef<string | null>(null);
   const embeddingStartedAt = useRef<number | null>(null);
   const shouldFocusGeminiApiKeyRef = useRef(false);
-
-  const handleAIResponse = useCallback(async (message: string) => {
-    const response = await sendAgentMessage(message);
-    setMessages((currentMessages) => [
-      ...currentMessages,
-      {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: response,
-        timestamp: new Date(),
-      },
-    ]);
-  }, []);
 
   const handleUserInput = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -153,35 +173,132 @@ function App() {
       const message = chatInput.trim();
       if (!message || isSendingMessage) return;
 
-      setChatError(null);
-      setChatInput('');
-      setMessages((currentMessages) => [
-        ...currentMessages,
-        {
-          id: crypto.randomUUID(),
-          role: 'user',
-          content: message,
-          timestamp: new Date(),
-        },
-      ]);
+      setChatHistoryError(null);
       setIsSendingMessage(true);
+      const userMessage: ChatHistoryMessage = {
+        content: message,
+        timestamp: new Date(),
+      };
+      setPendingUserMessage(userMessage);
+      setChatInput('');
 
       try {
-        await handleAIResponse(message);
-      } catch (error) {
-        console.error('Failed to get an AI agent response:', error);
-        setChatError('The AI agent could not respond. Please try again.');
+        let assistantMessage: ChatHistoryMessage;
+        try {
+          const response = await sendAgentMessage(message);
+          const text = response.message || response.error || '';
+          assistantMessage = {
+            content: text,
+            timestamp: new Date(),
+            isError: Boolean(response.error),
+            model: response.model,
+          };
+        } catch (error) {
+          console.error('Failed to get an AI agent response:', error);
+          assistantMessage = {
+            content: `Error: ${getErrorMessage(error)}`,
+            timestamp: new Date(),
+            isError: true,
+          };
+        }
+
+        const pair: CompleteChatHistoryPair = {
+          id: crypto.randomUUID(),
+          createdAt: userMessage.timestamp,
+          userMessage,
+          assistantMessage,
+        };
+        setPairs((currentPairs) => [...currentPairs, pair]);
+        setPendingUserMessage(null);
+
+        try {
+          await saveChatHistoryPair(pair);
+        } catch (error) {
+          console.error('Failed to save the chat exchange:', error);
+          setChatHistoryError(
+            'The exchange is visible but could not be saved to chat history.',
+          );
+        }
       } finally {
         setIsSendingMessage(false);
       }
     },
-    [chatInput, handleAIResponse, isSendingMessage],
+    [chatInput, isSendingMessage],
+  );
+
+  const handleChatInputKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key !== 'ArrowUp' || event.currentTarget.value.trim()) return;
+
+      const lastPair = pairs[pairs.length - 1];
+      const lastUserMessage = lastPair?.userMessage.content;
+      if (!lastUserMessage) return;
+
+      event.preventDefault();
+      setChatInput(lastUserMessage);
+    },
+    [pairs],
   );
 
   useEffect(() => {
+    let cancelled = false;
+
+    async function loadChatHistory() {
+      try {
+        const page = await getChatHistoryPage();
+        if (cancelled) return;
+        setPairs(page.pairs);
+        setHasOlderMessages(page.hasMore);
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Failed to load chat history:', error);
+        setChatHistoryError('Saved chat history could not be loaded.');
+      } finally {
+        if (!cancelled) setIsLoadingChatHistory(false);
+      }
+    }
+
+    void loadChatHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLoadOlderMessages = useCallback(async () => {
+    const oldestPair = pairs[0];
+    if (!oldestPair || isLoadingOlderMessages || !hasOlderMessages) return;
+
+    setIsLoadingOlderMessages(true);
+    setChatHistoryError(null);
+    try {
+      const page = await getChatHistoryPage(oldestPair);
+      if (page.pairs.length > 0 && chatMessageListRef.current) {
+        previousChatScrollHeight.current =
+          chatMessageListRef.current.scrollHeight;
+      }
+      setPairs((currentPairs) => [...page.pairs, ...currentPairs]);
+      setHasOlderMessages(page.hasMore);
+    } catch (error) {
+      console.error('Failed to load older chat messages:', error);
+      setChatHistoryError('Earlier chat messages could not be loaded.');
+    } finally {
+      setIsLoadingOlderMessages(false);
+    }
+  }, [hasOlderMessages, isLoadingOlderMessages, pairs]);
+
+  useLayoutEffect(() => {
     const messageList = chatMessageListRef.current;
-    if (messageList) messageList.scrollTop = messageList.scrollHeight;
-  }, [messages]);
+    if (!messageList) return;
+
+    const previousHeight = previousChatScrollHeight.current;
+    if (previousHeight !== null) {
+      messageList.scrollTop += messageList.scrollHeight - previousHeight;
+      previousChatScrollHeight.current = null;
+      return;
+    }
+
+    messageList.scrollTop = messageList.scrollHeight;
+  }, [pairs, pendingUserMessage]);
 
   useEffect(() => {
     if (!isSettingsOpen) return;
@@ -195,12 +312,7 @@ function App() {
       shouldFocusGeminiApiKeyRef.current = false;
       if (!settingsLoadError) geminiApiKeyInputRef.current?.focus();
     }
-  }, [
-    isLoadingSettings,
-    isSavingSettings,
-    isSettingsOpen,
-    settingsLoadError,
-  ]);
+  }, [isLoadingSettings, isSavingSettings, isSettingsOpen, settingsLoadError]);
 
   const openSettings = async () => {
     shouldFocusGeminiApiKeyRef.current = true;
@@ -656,28 +768,52 @@ function App() {
           className="chat-message-list"
           aria-label="Conversation"
           aria-live="polite"
-          aria-busy={isSendingMessage}
+          aria-busy={
+            isLoadingChatHistory || isLoadingOlderMessages || isSendingMessage
+          }
           role="list"
         >
-          {messages.length === 0 ? (
+          {hasOlderMessages && (
+            <li className="chat-history-pagination">
+              <button
+                type="button"
+                onClick={() => void handleLoadOlderMessages()}
+                disabled={isLoadingOlderMessages || isSendingMessage}
+              >
+                {isLoadingOlderMessages
+                  ? 'Loading earlier messages…'
+                  : 'Load earlier messages'}
+              </button>
+            </li>
+          )}
+
+          {isLoadingChatHistory ? (
+            <li className="chat-history-loading" role="status">
+              Loading saved conversation…
+            </li>
+          ) : pairs.length === 0 && !pendingUserMessage ? (
             <li className="chat-empty-state">
               Your conversation will appear here.
             </li>
           ) : (
-            messages.map((message) => (
-              <li
-                className={`chat-message chat-message-${message.role}`}
-                key={message.id}
-              >
-                <p className="chat-message-content">{message.content}</p>
-                <div className="chat-message-meta">
-                  <span>{message.role === 'user' ? 'You' : 'AI'}</span>
-                  <time dateTime={message.timestamp.toISOString()}>
-                    {formatChatTimestamp(message.timestamp)}
-                  </time>
-                </div>
-              </li>
-            ))
+            <>
+              {pairs.map((pair) => (
+                <li className="chat-pair" key={pair.id}>
+                  <ChatMessageItem message={pair.userMessage} role="user" />
+                  {pair.assistantMessage && (
+                    <ChatMessageItem
+                      message={pair.assistantMessage}
+                      role="assistant"
+                    />
+                  )}
+                </li>
+              ))}
+              {pendingUserMessage && (
+                <li className="chat-pair" key="pending-user-message">
+                  <ChatMessageItem message={pendingUserMessage} role="user" />
+                </li>
+              )}
+            </>
           )}
         </ol>
 
@@ -691,9 +827,9 @@ function App() {
           </p>
         )}
 
-        {chatError && (
-          <p className="chat-error" role="alert">
-            {chatError}
+        {chatHistoryError && (
+          <p className="chat-history-error" role="alert">
+            {chatHistoryError}
           </p>
         )}
 
@@ -709,15 +845,24 @@ function App() {
             id="chat-input"
             name="message"
             onChange={(event) => setChatInput(event.currentTarget.value)}
+            onKeyDown={handleChatInputKeyDown}
             placeholder="Type a message…"
             type="text"
             value={chatInput}
+            disabled={
+              isLoadingChatHistory || isLoadingOlderMessages || isSendingMessage
+            }
           />
           <button
             className="chat-send-button"
             type="submit"
             aria-label={isSendingMessage ? 'Sending message' : 'Send message'}
-            disabled={isSendingMessage || !chatInput.trim()}
+            disabled={
+              isLoadingChatHistory ||
+              isLoadingOlderMessages ||
+              isSendingMessage ||
+              !chatInput.trim()
+            }
           >
             <Send aria-hidden="true" size={18} />
           </button>
