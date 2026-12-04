@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+} from 'react';
+import { Check, Settings, X } from 'lucide-react';
 
 import { isArticleResponse } from '../../utils/article-messaging';
 
@@ -23,21 +31,11 @@ function StatusRow({ label, message, state }: StatusRowProps) {
             aria-label={`${label}: ${message}`}
           />
         ) : (
-          <svg
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            {state === 'ready' ? (
-              <path d="m5 12 4 4L19 6" />
-            ) : (
-              <path d="m6 6 12 12M18 6 6 18" />
-            )}
-          </svg>
+          state === 'ready' ? (
+            <Check aria-hidden="true" />
+          ) : (
+            <X aria-hidden="true" />
+          )
         )}
       </span>
       <span className="status-row-copy">
@@ -72,6 +70,19 @@ function formatEstimatedTimeRemaining(milliseconds: number): string {
 }
 
 function App() {
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isLoadingSettings, setIsLoadingSettings] = useState(false);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [settingsLoadError, setSettingsLoadError] = useState<string | null>(
+    null,
+  );
+  const [settingsSaveError, setSettingsSaveError] = useState<string | null>(
+    null,
+  );
+  const [settingsDraft, setSettingsDraft] = useState({
+    geminiApiKey: '',
+    geminiModel: '',
+  });
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [pageUrl, setPageUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -95,9 +106,110 @@ function App() {
   >(null);
 
   const isMounted = useRef(false);
+  const settingsDialogRef = useRef<HTMLDialogElement>(null);
   const latestRequest = useRef(0);
   const lastEmbeddingRequestKey = useRef<string | null>(null);
   const embeddingStartedAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isSettingsOpen) return;
+
+    const dialog = settingsDialogRef.current;
+    if (!dialog) return;
+
+    dialog.setAttribute('closedby', isSavingSettings ? 'none' : 'any');
+    if (!dialog.open) dialog.showModal();
+  }, [isSavingSettings, isSettingsOpen]);
+
+  const openSettings = async () => {
+    setSettingsDraft({ geminiApiKey: '', geminiModel: '' });
+    setSettingsLoadError(null);
+    setSettingsSaveError(null);
+    setIsLoadingSettings(true);
+    setIsSettingsOpen(true);
+
+    try {
+      const savedSettings = await browser.storage.local.get([
+        'geminiApiKey',
+        'geminiModel',
+      ]);
+      setSettingsDraft({
+        geminiApiKey:
+          typeof savedSettings.geminiApiKey === 'string'
+            ? savedSettings.geminiApiKey
+            : '',
+        geminiModel:
+          typeof savedSettings.geminiModel === 'string'
+            ? savedSettings.geminiModel
+            : '',
+      });
+    } catch (error) {
+      console.error('Failed to load settings:', error);
+      setSettingsLoadError(
+        'Could not load saved settings. Close the dialog and try again.',
+      );
+    } finally {
+      setIsLoadingSettings(false);
+    }
+  };
+
+  const closeSettings = () => {
+    if (isSavingSettings) return;
+
+    setSettingsLoadError(null);
+    setSettingsSaveError(null);
+
+    const dialog = settingsDialogRef.current;
+    if (dialog?.open) {
+      dialog.close();
+    } else {
+      setIsSettingsOpen(false);
+    }
+  };
+
+  const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isLoadingSettings || settingsLoadError || isSavingSettings) return;
+
+    setIsSavingSettings(true);
+    setSettingsSaveError(null);
+
+    try {
+      await browser.storage.local.set({
+        geminiApiKey: settingsDraft.geminiApiKey.trim(),
+        geminiModel: settingsDraft.geminiModel.trim(),
+      });
+      setIsSettingsOpen(false);
+      settingsDialogRef.current?.close();
+    } catch (error) {
+      console.error('Failed to save settings:', error);
+      setSettingsSaveError(
+        `Could not save settings. ${getErrorMessage(error)}`,
+      );
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
+
+  const handleDialogClick = (event: MouseEvent<HTMLDialogElement>) => {
+    const dialog = event.currentTarget;
+    if (
+      isSavingSettings ||
+      'closedBy' in HTMLDialogElement.prototype ||
+      event.target !== dialog
+    ) {
+      return;
+    }
+
+    const bounds = dialog.getBoundingClientRect();
+    const clickedInside =
+      event.clientX >= bounds.left &&
+      event.clientX <= bounds.right &&
+      event.clientY >= bounds.top &&
+      event.clientY <= bounds.bottom;
+
+    if (!clickedInside) closeSettings();
+  };
 
   const initEmbeddingService = useCallback(async () => {
     setEmbeddingServiceState('initializing');
@@ -383,7 +495,7 @@ function App() {
           ? `Failed · ${embeddingResultError ?? 'Embedding failed.'}`
           : pageState === 'ready' && embeddingServiceState === 'error'
             ? `Not Ready · ${embeddingServiceError ?? 'Embedding service unavailable.'}`
-          : 'Waiting for content';
+            : 'Waiting for content';
   const embeddingIndicator: StatusIndicatorState =
     embeddingResultState === 'loading'
       ? 'loading'
@@ -396,8 +508,20 @@ function App() {
   return (
     <main className="reader">
       <header className="reader-header">
-        <p className="eyebrow">ASK THIS PAGE AI</p>
-        <h1>Page reader</h1>
+        <div>
+          <p className="eyebrow">ASK THIS PAGE AI</p>
+          <h1>Page reader</h1>
+        </div>
+        <button
+          type="button"
+          className="settings-trigger"
+          aria-label="Open settings"
+          aria-haspopup="dialog"
+          aria-expanded={isSettingsOpen}
+          onClick={() => void openSettings()}
+        >
+          <Settings aria-hidden="true" />
+        </button>
       </header>
 
       <section className="content-card" aria-labelledby="status-title">
@@ -433,6 +557,132 @@ function App() {
           ? 'Processing…'
           : 'Process'}
       </button>
+
+      {isSettingsOpen && (
+        <dialog
+          ref={settingsDialogRef}
+          className="settings-dialog"
+          aria-labelledby="settings-dialog-title"
+          aria-busy={isLoadingSettings || isSavingSettings}
+          onClick={handleDialogClick}
+          onClose={() => setIsSettingsOpen(false)}
+          onCancel={(event) => {
+            if (isSavingSettings) event.preventDefault();
+          }}
+        >
+          <header className="settings-dialog-header">
+            <p className="eyebrow">CONFIGURATION</p>
+            <h1 id="settings-dialog-title">Settings</h1>
+          </header>
+
+          <form
+            className="settings-form"
+            aria-labelledby="settings-dialog-title"
+            onSubmit={(event) => void saveSettings(event)}
+          >
+            <div className="settings-field">
+              <label htmlFor="gemini-api-key">Gemini API key</label>
+              <input
+                autoComplete="new-password"
+                autoFocus
+                disabled={
+                  isLoadingSettings ||
+                  isSavingSettings ||
+                  settingsLoadError !== null
+                }
+                id="gemini-api-key"
+                name="geminiApiKey"
+                autoCapitalize="none"
+                onChange={(event) => {
+                  const geminiApiKey = event.currentTarget.value;
+                  setSettingsDraft((current) => ({
+                    ...current,
+                    geminiApiKey,
+                  }));
+                }}
+                spellCheck={false}
+                type="password"
+                value={settingsDraft.geminiApiKey}
+              />
+            </div>
+
+            <div className="settings-field">
+              <label htmlFor="gemini-model">Model</label>
+              <input
+                autoComplete="off"
+                disabled={
+                  isLoadingSettings ||
+                  isSavingSettings ||
+                  settingsLoadError !== null
+                }
+                id="gemini-model"
+                name="geminiModel"
+                autoCapitalize="none"
+                onChange={(event) => {
+                  const geminiModel = event.currentTarget.value;
+                  setSettingsDraft((current) => ({
+                    ...current,
+                    geminiModel,
+                  }));
+                }}
+                placeholder="Gemini model ID"
+                spellCheck={false}
+                type="text"
+                value={settingsDraft.geminiModel}
+              />
+            </div>
+
+            <p className="settings-storage-note">
+              Settings are stored locally in this browser and are not encrypted
+              or synced.
+            </p>
+
+            {isLoadingSettings && (
+              <p className="settings-message" role="status">
+                Loading saved settings…
+              </p>
+            )}
+            {settingsLoadError && (
+              <p
+                className="settings-message settings-message-error"
+                role="alert"
+              >
+                {settingsLoadError}
+              </p>
+            )}
+            {settingsSaveError && (
+              <p
+                className="settings-message settings-message-error"
+                role="alert"
+              >
+                {settingsSaveError}
+              </p>
+            )}
+
+            <div className="settings-actions">
+              <button
+                className="settings-button settings-button-secondary"
+                disabled={isSavingSettings}
+                onClick={closeSettings}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="settings-button settings-button-primary"
+                disabled={
+                  isLoadingSettings ||
+                  isSavingSettings ||
+                  settingsLoadError !== null
+                }
+                type="submit"
+              >
+                {isSavingSettings ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
     </main>
   );
 }
