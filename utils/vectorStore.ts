@@ -7,6 +7,7 @@ import {
   load,
   type Orama,
   type RawData,
+  count,
 } from '@orama/orama';
 import { get, set } from 'idb-keyval';
 
@@ -95,9 +96,16 @@ export async function saveEmbeddingsToDB(
 // 4. Retrieve top matching chunks for a query vector
 export async function searchVectorDB(
   queryEmbedding: number[],
-  limit: number = 3,
+  limit: number = 2,
 ): Promise<VectorSearchResult[]> {
   const db = await getVectorDB();
+
+  const totalDocs = await count(db);
+
+  if (totalDocs === 0) {
+    console.warn('[VectorDB] Database is empty! No chunks were saved.');
+    return [];
+  }
 
   const results = await search(db, {
     mode: 'vector',
@@ -105,7 +113,7 @@ export async function searchVectorDB(
       value: queryEmbedding,
       property: 'embedding',
     },
-    similarity: 0.5,
+    similarity: 0.3,
     limit,
   });
 

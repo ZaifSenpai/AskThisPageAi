@@ -5,7 +5,9 @@ import {
 } from '@huggingface/transformers';
 import {
   saveEmbeddingsToDB,
+  searchVectorDB,
   type VectorInputRecord,
+  type VectorSearchResult,
 } from '../utils/vectorStore';
 
 const EMBEDDING_BATCH_SIZE = 8;
@@ -75,7 +77,7 @@ export default defineUnlistedScript(() => {
   function errorMessage(error: unknown): string {
     if (error instanceof Error) return error.message;
     if (typeof error === 'string') return error;
-    return 'An unexpected error occurred while initializing the embedding model.';
+    return 'An unexpected offscreen processing error occurred.';
   }
 
   async function sendStatus(
@@ -206,14 +208,35 @@ export default defineUnlistedScript(() => {
     return records;
   }
 
+  async function createQueryEmbedding(query: string): Promise<number[]> {
+    const model = await initModel();
+    const output = await model([query], {
+      pooling: 'mean',
+      normalize: true,
+    });
+    const queryCount = output.dims[0] ?? 0;
+    const dimensions = output.dims[1] ?? 0;
+
+    if (
+      output.dims.length !== 2 ||
+      queryCount !== 1 ||
+      dimensions !== 384 ||
+      output.data.length !== queryCount * dimensions
+    ) {
+      throw new Error('The query embedding does not match the vector index.');
+    }
+
+    return Array.from(output.data);
+  }
+
   async function handleRuntimeMessage(
     message: Record<string, unknown>,
-  ): Promise<void> {
+  ): Promise<{ ok: true; results?: VectorSearchResult[] }> {
     switch (message.type) {
       case 'init':
         await initModel();
         await sendStatus('ready');
-        return;
+        return { ok: true };
 
       case 'embed': {
         if (typeof message.text !== 'string' || message.text.trim() === '') {
@@ -229,7 +252,17 @@ export default defineUnlistedScript(() => {
         );
         await saveEmbeddingsToDB(records);
         await sendStatus('complete');
-        return;
+        return { ok: true };
+      }
+
+      case 'search': {
+        if (typeof message.text !== 'string' || message.text.trim() === '') {
+          throw new Error('Search text must be a non-empty string.');
+        }
+
+        const queryEmbedding = await createQueryEmbedding(message.text.trim());
+        const results = await searchVectorDB(queryEmbedding);
+        return { ok: true, results };
       }
 
       default:
@@ -239,12 +272,24 @@ export default defineUnlistedScript(() => {
     }
   }
 
-  browser.runtime.onMessage.addListener((message: unknown) => {
-    if (!isRecord(message) || message.target !== 'offscreen') return;
+  browser.runtime.onMessage.addListener(
+    (message: unknown, _sender, sendResponse) => {
+      if (!isRecord(message) || message.target !== 'offscreen') return;
 
-    void handleRuntimeMessage(message).catch((error: unknown) => {
-      console.error('Offscreen embedding request failed:', error);
-      void sendStatus('error', { error: errorMessage(error) });
-    });
-  });
+      void handleRuntimeMessage(message)
+        .then((response) => {
+          sendResponse(response);
+        })
+        .catch((error: unknown) => {
+          const errorText = errorMessage(error);
+          console.error('Offscreen runtime message failed:', error);
+          if (message.type !== 'search') {
+            void sendStatus('error', { error: errorText });
+          }
+          sendResponse({ ok: false, error: errorText });
+        });
+
+      return true;
+    },
+  );
 });

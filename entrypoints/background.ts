@@ -34,8 +34,8 @@ export default defineBackground(() => {
       void (async () => {
         try {
           await ensureOffscreenDocument();
-          await browser.runtime.sendMessage(message);
-          sendResponse({ ok: true });
+          const response: unknown = await browser.runtime.sendMessage(message);
+          sendResponse(isRecord(response) ? response : { ok: true });
         } catch (error) {
           console.error('Failed to forward a message to the offscreen document:', error);
           sendResponse({ ok: false, error: getErrorMessage(error) });
