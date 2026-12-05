@@ -14,10 +14,13 @@ The content script runs on HTTP and HTTPS pages. Browser-internal and other prot
 - [x] Store embeddings in an Orama vector index persisted to IndexedDB.
 - [x] Build the chat UI in the side panel.
 - [x] Integrate Gemini using `@google/genai`.
+- [x] Connect RAG retrieval to Gemini chat.
 
-### In progress
+### Pending
 
-- [ ] Connect RAG retrieval to Gemini chat.
+- [ ] Send some chat history to model as context.
+- [ ] Allow user to index multiple pages so they can be used for retrieval.
+- [ ] Improve logic to index and show status in sidebar. Use proper labels.
 
 ## Development
 
