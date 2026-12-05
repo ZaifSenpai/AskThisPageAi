@@ -2,19 +2,32 @@ export default defineBackground(() => {
   const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
 
   async function ensureOffscreenDocument() {
+    const documentUrl = new URL(
+      OFFSCREEN_DOCUMENT_PATH,
+      browser.runtime.getURL('/'),
+    ).href;
     const existingContexts = await browser.runtime.getContexts({
       contextTypes: ['OFFSCREEN_DOCUMENT'],
-      documentUrls: [new URL(OFFSCREEN_DOCUMENT_PATH, browser.runtime.getURL('/')).href],
+      documentUrls: [documentUrl],
     });
 
     if (existingContexts.length > 0) return;
 
-    await browser.offscreen.createDocument({
-      url: OFFSCREEN_DOCUMENT_PATH,
-      reasons: ['WORKERS'],
-      justification:
-        'Run local AI embedding model in a persistent background context.',
-    });
+    try {
+      await browser.offscreen.createDocument({
+        url: OFFSCREEN_DOCUMENT_PATH,
+        reasons: ['WORKERS'],
+        justification:
+          'Run local AI embedding model in a persistent background context.',
+      });
+    } catch (creationError) {
+      const contextsAfterCreate = await browser.runtime.getContexts({
+        contextTypes: ['OFFSCREEN_DOCUMENT'],
+        documentUrls: [documentUrl],
+      });
+
+      if (contextsAfterCreate.length === 0) throw creationError;
+    }
   }
 
   function isRecord(value: unknown): value is Record<string, unknown> {
@@ -37,7 +50,10 @@ export default defineBackground(() => {
           const response: unknown = await browser.runtime.sendMessage(message);
           sendResponse(isRecord(response) ? response : { ok: true });
         } catch (error) {
-          console.error('Failed to forward a message to the offscreen document:', error);
+          console.error(
+            'Failed to forward a message to the offscreen document:',
+            error,
+          );
           sendResponse({ ok: false, error: getErrorMessage(error) });
         }
       })();

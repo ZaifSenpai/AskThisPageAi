@@ -8,9 +8,8 @@ import {
 } from 'react';
 
 import type { SettingsDraft } from '../types';
+import { DEFAULT_GEMINI_MODEL } from '../constants';
 import { ClearHistoryAction } from './ClearHistoryAction';
-
-const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 
 interface SettingsDialogProps {
   isOpen: boolean;
@@ -163,11 +162,11 @@ export function SettingsDialog({
                 event.preventDefault();
                 onSettingsChange((current) => ({
                   ...current,
-                  geminiModel: DEFAULT_MODEL,
+                  geminiModel: DEFAULT_GEMINI_MODEL,
                 }));
               }
             }}
-            placeholder={DEFAULT_MODEL}
+            placeholder={DEFAULT_GEMINI_MODEL}
             spellCheck={false}
             type="text"
             value={settingsDraft.geminiModel}

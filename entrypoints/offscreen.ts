@@ -12,20 +12,41 @@ import {
 
 const EMBEDDING_BATCH_SIZE = 8;
 const MAX_CHUNK_CHARACTERS = 1000;
+const CHUNK_OVERLAP_CHARACTERS = 100;
 
-function splitLongBlock(block: string): string[] {
+interface MarkdownHeading {
+  level: number;
+  text: string;
+}
+
+function splitLongBlock(block: string, maxCharacters: number): string[] {
   const parts: string[] = [];
   let remaining = block;
 
-  while (remaining.length > MAX_CHUNK_CHARACTERS) {
-    const boundary = Math.max(
-      remaining.lastIndexOf(' ', MAX_CHUNK_CHARACTERS),
-      remaining.lastIndexOf('\n', MAX_CHUNK_CHARACTERS),
+  while (remaining.length > maxCharacters) {
+    const sentenceBoundary = Math.max(
+      remaining.lastIndexOf('. ', maxCharacters),
+      remaining.lastIndexOf('? ', maxCharacters),
+      remaining.lastIndexOf('! ', maxCharacters),
     );
-    const splitAt = boundary > 0 ? boundary : MAX_CHUNK_CHARACTERS;
+    const wordBoundary = Math.max(
+      remaining.lastIndexOf(' ', maxCharacters),
+      remaining.lastIndexOf('\n', maxCharacters),
+    );
+    const boundary =
+      sentenceBoundary > maxCharacters / 2
+        ? sentenceBoundary + 1
+        : wordBoundary;
+    const splitAt = boundary > 0 ? boundary : maxCharacters;
 
     parts.push(remaining.slice(0, splitAt).trim());
-    remaining = remaining.slice(splitAt).trim();
+    const overlapLength = Math.min(
+      CHUNK_OVERLAP_CHARACTERS,
+      Math.floor(maxCharacters / 10),
+      splitAt - 1,
+    );
+    const overlapStart = splitAt - overlapLength;
+    remaining = remaining.slice(overlapStart).trim();
   }
 
   if (remaining) parts.push(remaining);
@@ -38,21 +59,69 @@ function prepareWebpageChunks(rawMarkdown: string): string[] {
     .map((block) => block.trim())
     .filter(Boolean);
   const chunks: string[] = [];
+  const headings: MarkdownHeading[] = [];
   let currentChunk = '';
 
+  function getHeadingContext(): string {
+    const headingTexts = headings.map((heading) => heading.text);
+    const context = headingTexts.join(' > ');
+    if (context.length <= 300) return context;
+    if (headingTexts.length < 2) return `${context.slice(0, 297)}...`;
+
+    const firstHeading = headingTexts[0];
+    const lastHeading = headingTexts[headingTexts.length - 1];
+    if (!firstHeading || !lastHeading) return `${context.slice(0, 297)}...`;
+
+    return `${firstHeading.slice(0, 120)} > … > ${lastHeading.slice(-120)}`.slice(
+      0,
+      300,
+    );
+  }
+
+  function flushChunk(): void {
+    const content = currentChunk.trim();
+    if (!content) return;
+
+    const headingContext = getHeadingContext();
+    chunks.push(headingContext ? `${headingContext}\n\n${content}` : content);
+    currentChunk = '';
+  }
+
   for (const block of blocks) {
-    for (const part of splitLongBlock(block)) {
+    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(block);
+    if (headingMatch) {
+      flushChunk();
+      const level = headingMatch[1]?.length ?? 0;
+      const text = headingMatch[2]?.trim();
+      if (level > 0 && text) {
+        while (headings.length > 0) {
+          const previousHeading = headings[headings.length - 1];
+          if (!previousHeading || previousHeading.level < level) break;
+          headings.pop();
+        }
+        headings.push({ level, text });
+      }
+      continue;
+    }
+
+    const headingContext = getHeadingContext();
+    const maxContentCharacters = Math.max(
+      100,
+      MAX_CHUNK_CHARACTERS - headingContext.length - (headingContext ? 2 : 0),
+    );
+
+    for (const part of splitLongBlock(block, maxContentCharacters)) {
       const combined = currentChunk ? `${currentChunk}\n\n${part}` : part;
-      if (combined.length <= MAX_CHUNK_CHARACTERS) {
+      if (combined.length <= maxContentCharacters) {
         currentChunk = combined;
       } else {
-        if (currentChunk) chunks.push(currentChunk);
+        flushChunk();
         currentChunk = part;
       }
     }
   }
 
-  if (currentChunk) chunks.push(currentChunk);
+  flushChunk();
   return chunks;
 }
 
@@ -262,14 +331,19 @@ export default defineUnlistedScript(() => {
       }
 
       case 'search': {
-        const _message = typeof message.text === 'string' ? message.text.trim() : '';
+        const query =
+          typeof message.text === 'string' ? message.text.trim() : '';
 
-        if (_message === '') {
+        if (query === '') {
           throw new Error('Search text must be a non-empty string.');
         }
 
-        const queryEmbedding = await createQueryEmbedding(_message);
-        const results = await searchVectorDB(_message, queryEmbedding);
+        const queryEmbedding = await createQueryEmbedding(query);
+        const results = await searchVectorDB(
+          query,
+          queryEmbedding,
+          message.limit as number | undefined,
+        );
         return { ok: true, results };
       }
 
@@ -291,7 +365,7 @@ export default defineUnlistedScript(() => {
         .catch((error: unknown) => {
           const errorText = errorMessage(error);
           console.error('Offscreen runtime message failed:', error);
-          if (message.type !== 'search') {
+          if (message.type === 'init') {
             void sendStatus('error', { error: errorText });
           }
           sendResponse({ ok: false, error: errorText });

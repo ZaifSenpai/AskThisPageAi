@@ -15,8 +15,10 @@ export function isArticleResponse(value: unknown): value is ArticleResponse {
     return (
       'markdown' in value &&
       typeof value.markdown === 'string' &&
+      value.markdown.trim() !== '' &&
       'pageUrl' in value &&
-      typeof value.pageUrl === 'string'
+      typeof value.pageUrl === 'string' &&
+      value.pageUrl.trim() !== ''
     );
   }
 

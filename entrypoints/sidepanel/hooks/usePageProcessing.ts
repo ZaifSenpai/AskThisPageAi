@@ -66,13 +66,16 @@ export function usePageProcessing() {
         type: 'init',
       });
 
-      if (isRecord(response) && response.ok === false) {
+      if (!isRecord(response) || response.ok !== true) {
         throw new Error(
-          typeof response.error === 'string'
+          isRecord(response) && typeof response.error === 'string'
             ? response.error
             : 'The background could not start the offscreen document.',
         );
       }
+
+      setEmbeddingServiceState('ready');
+      setEmbeddingServiceError(null);
     } catch (requestError) {
       console.error(
         'Failed to request embedding service initialization:',
@@ -84,6 +87,10 @@ export function usePageProcessing() {
   }, []);
 
   const loadArticle = useCallback(async (tabId?: number) => {
+    if (embeddingServiceState === 'error') {
+      void initEmbeddingService();
+    }
+
     const requestId = ++latestRequest.current;
     lastEmbeddingRequestKey.current = null;
     setPageState('collecting');
@@ -142,7 +149,7 @@ export function usePageProcessing() {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [embeddingServiceState, initEmbeddingService]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -184,12 +191,18 @@ export function usePageProcessing() {
           pageUrl,
         });
 
-        if (isCurrentRequest && isRecord(response) && response.ok === false) {
+        if (isCurrentRequest && (!isRecord(response) || response.ok !== true)) {
           throw new Error(
-            typeof response.error === 'string'
+            isRecord(response) && typeof response.error === 'string'
               ? response.error
               : 'The offscreen document could not process the embedding request.',
           );
+        }
+        if (isCurrentRequest) {
+          setEmbeddingResultState('ready');
+          setEmbeddingProgress(100);
+          setEstimatedRemainingMs(null);
+          embeddingStartedAt.current = null;
         }
       } catch (requestError) {
         if (!isCurrentRequest) return;
@@ -352,7 +365,12 @@ export function usePageProcessing() {
 
   return {
     loadArticle,
-    isProcessing: isLoading || embeddingResultState === 'loading',
+    isProcessing:
+      isLoading ||
+      embeddingResultState === 'loading' ||
+      (markdown !== null &&
+        (embeddingServiceState === 'idle' ||
+          embeddingServiceState === 'initializing')),
     embeddingServiceMessage,
     embeddingServiceIndicator,
     pageMessage,

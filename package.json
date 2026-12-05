@@ -17,6 +17,7 @@
   "dependencies": {
     "@google/genai": "^3.7.0",
     "@huggingface/transformers": "^4.3.2",
+    "@mozilla/readability": "^0.6.0",
     "@orama/orama": "^3.1.18",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.87.0",

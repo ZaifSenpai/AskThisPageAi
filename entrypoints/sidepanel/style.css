@@ -22,7 +22,7 @@
   --border: #dce1e7;
   --accent: #176b58;
   --error: #b42318;
-  --chat-user: #17212b;
+  --chat-user: #176b58;
   --chat-assistant: #17212b;
 }
 
@@ -309,6 +309,7 @@ body {
 
 .chat-message-user .chat-message-content {
   color: var(--chat-user);
+  text-align: justify;
 }
 
 .chat-message-assistant .chat-message-content {
@@ -574,7 +575,7 @@ body {
     --border: #34414d;
     --accent: #71d6b3;
     --error: #ffb4ab;
-    --chat-user: #edf2f6;
+    --chat-user: #27ab8c;
     --chat-assistant: #edf2f6;
   }
 }

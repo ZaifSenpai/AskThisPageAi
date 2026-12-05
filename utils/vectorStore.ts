@@ -41,38 +41,63 @@ export interface VectorSearchResult {
 }
 
 let dbInstance: RagDatabase | null = null;
+let dbInitialization: Promise<RagDatabase> | null = null;
+let embeddingSaveQueue: Promise<void> = Promise.resolve();
 
 // 2. Load existing index from IndexedDB or create a fresh instance
 export async function getVectorDB(): Promise<RagDatabase> {
   if (dbInstance) return dbInstance;
 
-  dbInstance = await create({ schema: ragSchema });
+  if (!dbInitialization) {
+    dbInitialization = (async () => {
+      const database = await create({ schema: ragSchema });
 
-  const savedIndex = await get<RawData>(DB_STORAGE_KEY);
-  if (savedIndex) {
-    await load(dbInstance, savedIndex);
+      const savedIndex = await get<RawData>(DB_STORAGE_KEY);
+      if (savedIndex) {
+        await load(database, savedIndex);
+      }
+
+      dbInstance = database;
+      return database;
+    })().catch((error: unknown) => {
+      dbInitialization = null;
+      throw error;
+    });
   }
 
-  return dbInstance;
+  return dbInitialization;
 }
 
 // 3. Save embeddings to Orama and persist to IndexedDB
-export async function saveEmbeddingsToDB(
+export function saveEmbeddingsToDB(
   records: VectorInputRecord[],
 ): Promise<void> {
-  if (records.length === 0) return;
+  if (records.length === 0) return Promise.resolve();
 
+  const saveTask = embeddingSaveQueue.then(() =>
+    saveEmbeddings(records),
+  );
+  embeddingSaveQueue = saveTask.catch(() => {});
+  return saveTask;
+}
+
+async function saveEmbeddings(records: VectorInputRecord[]): Promise<void> {
   const db = await getVectorDB();
   const targetUrl = records[0]?.metadata.url;
+  if (!targetUrl || records.some((record) => record.metadata.url !== targetUrl)) {
+    throw new Error('Embedding records must belong to one page URL.');
+  }
 
-  // Remove old chunks for this URL first to prevent duplicates on re-visits
-  const existing = await search(db, {
-    term: targetUrl,
-    properties: ['url'],
-    limit: 10000,
-  });
+  const documentCount = await count(db);
+  const existing =
+    documentCount === 0
+      ? null
+      : await search(db, {
+          where: { url: targetUrl },
+          limit: documentCount,
+        });
 
-  if (existing.hits.length > 0) {
+  if (existing && existing.hits.length > 0) {
     const oldIds = existing.hits.map((hit) => hit.id);
     await removeMultiple(db, oldIds);
   }
@@ -93,32 +118,40 @@ export async function saveEmbeddingsToDB(
   await set(DB_STORAGE_KEY, exportedIndex);
 }
 
-function extractSearchKeywords(rawQuery: string): string {
-  const stopWords = new Set([
-    'what',
-    'is',
-    'the',
-    'a',
-    'an',
-    'of',
-    'for',
-    'to',
-    'in',
-    'on',
-    'how',
-    'tell',
-    'me',
-    'about',
-    'find',
-    'get',
-    'show',
-  ]);
+const SEARCH_STOP_WORDS = new Set([
+  'what',
+  'where',
+  'is',
+  'was',
+  'were',
+  'the',
+  'a',
+  'an',
+  'and',
+  'of',
+  'for',
+  'to',
+  'in',
+  'on',
+  'how',
+  'tell',
+  'me',
+  'about',
+  'its',
+  'their',
+  'this',
+  'that',
+  'find',
+  'get',
+  'show',
+]);
 
+function extractSearchKeywords(rawQuery: string): string {
   return rawQuery
     .toLowerCase()
-    .replace(/[^\w\s-]/g, ' ') // Remove ?, !, ., quotes, etc.
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .split(/\s+/)
-    .filter((word) => word.length > 0 && !stopWords.has(word))
+    .filter((word) => word.length > 0 && !SEARCH_STOP_WORDS.has(word))
     .join(' ');
 }
 
@@ -126,8 +159,12 @@ function extractSearchKeywords(rawQuery: string): string {
 export async function searchVectorDB(
   queryText: string,
   queryEmbedding: number[],
-  limit: number = 2,
+  limit: number = 3,
 ): Promise<VectorSearchResult[]> {
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new Error('Search result limit must be a positive integer.');
+  }
+
   const db = await getVectorDB();
   const cleanedTerm = extractSearchKeywords(queryText) || queryText;
 
@@ -138,26 +175,51 @@ export async function searchVectorDB(
     return [];
   }
 
-  const results = await search(db, {
-    mode: 'hybrid',
-    term: cleanedTerm,
-    properties: ['text'],
-    threshold: 0,
-    vector: {
-      value: queryEmbedding,
-      property: 'embedding',
-    },
-    similarity: 0.25,
-    hybridWeights: {
-      text: 0.6,
-      vector: 0.4,
-    },
-    limit,
-  });
+  const candidateLimit = Math.max(limit * 3, 10);
+  const [textResults, vectorResults] = await Promise.all([
+    search(db, {
+      term: cleanedTerm,
+      properties: ['text'],
+      limit: candidateLimit,
+    }),
+    search(db, {
+      mode: 'vector',
+      vector: {
+        value: queryEmbedding,
+        property: 'embedding',
+      },
+      similarity: 0.25,
+      limit: candidateLimit,
+    }),
+  ]);
 
-  return results.hits.map((hit) => ({
-    score: hit.score,
-    text: hit.document.text,
-    url: hit.document.url,
-  }));
+  const reciprocalRankConstant = 60;
+  const rankedResults = new Map<
+    string,
+    {
+      score: number;
+      document: (typeof textResults.hits)[number]['document'];
+    }
+  >();
+
+  for (const hits of [textResults.hits, vectorResults.hits]) {
+    hits.forEach((hit, index) => {
+      const current = rankedResults.get(hit.id);
+      rankedResults.set(hit.id, {
+        score:
+          (current?.score ?? 0) +
+          1 / (reciprocalRankConstant + index + 1),
+        document: hit.document,
+      });
+    });
+  }
+
+  return [...rankedResults.values()]
+    .sort((left, right) => right.score - left.score)
+    .slice(0, limit)
+    .map(({ score, document }) => ({
+      score,
+      text: document.text,
+      url: document.url,
+    }));
 }
