@@ -4,6 +4,18 @@ A Chrome extension that is being built to support retrieval-augmented generation
 
 The content script runs on HTTP and HTTPS pages. Browser-internal and other protected pages cannot be read.
 
+### Why
+
+This extension explores the scope of implementing retrieval-augmented generation (RAG) directly within the browser, using IndexedDB to store embeddings locally and perform retrieval without relying on external servers.
+
+## How It Works
+
+The extension works by extracting the content of the current webpage, converting it to Markdown, and splitting it into chunks. These chunks are then embedded into vector representations and stored in an Orama vector index persisted to IndexedDB. When a user interacts with the chat UI, the extension retrieves relevant chunks from the index and provides them as context to the Gemini model for retrieval-augmented generation.
+
+## How is this made
+
+This extension is built using GitHub Copilot to assist in generating code and implementing features efficiently with human guidance and strict oversight. It tries to follow best practices while leveraging AI to speed up development. Different skills are used, like modern-web-guidance, token-saver, wxt-browser-extensions and chrome-extensions for building and managing the agent assistance in the development process.
+
 ## Progress
 
 ### Completed
