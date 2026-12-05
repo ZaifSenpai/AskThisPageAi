@@ -31,6 +31,7 @@ interface ChatPanelProps {
   onInputChange: (value: string) => void;
   onInputKeyDown: KeyboardEventHandler<HTMLInputElement>;
   onLoadOlderMessages: () => void;
+  fontSizePixels: number;
 }
 
 function formatChatTimestamp(timestamp: Date): string {
@@ -73,11 +74,13 @@ export function ChatPanel({
   onInputChange,
   onInputKeyDown,
   onLoadOlderMessages,
+  fontSizePixels,
 }: ChatPanelProps) {
   return (
     <section
       className="content-card chat-section"
       aria-labelledby="chat-title"
+      style={{ '--chat-font-size': `${fontSizePixels}px` } as React.CSSProperties}
     >
       <div className="card-heading chat-heading">
         <div>

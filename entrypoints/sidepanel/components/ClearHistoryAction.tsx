@@ -67,7 +67,7 @@ export function ClearHistoryAction({
           setIsDialogOpen(true);
         }}
       >
-        Clear chat history
+        Clear Chat History
       </button>
       {isDialogOpen && (
         <dialog

@@ -5,11 +5,42 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { useChatHistory } from './hooks/useChatHistory';
 import { usePageProcessing } from './hooks/usePageProcessing';
 import { useSettingsDialog } from './hooks/useSettingsDialog';
+import { useEffect, useState } from 'react';
 
 function App() {
   const pageProcessing = usePageProcessing();
   const chatHistory = useChatHistory();
   const settings = useSettingsDialog();
+  const [chatFontSize, setChatFontSize] = useState(15);
+
+  useEffect(() => {
+    const loadChatFontSize = async () => {
+      try {
+        const savedSettings = await browser.storage.local.get('chatFontSize');
+        if (typeof savedSettings.chatFontSize === 'number') {
+          setChatFontSize(savedSettings.chatFontSize);
+        }
+      } catch (error) {
+        console.error('Failed to load chat font size:', error);
+      }
+    };
+
+    loadChatFontSize();
+
+    const handleStorageChange = (
+      changes: Record<string, Browser.storage.StorageChange>,
+    ) => {
+      if ('chatFontSize' in changes) {
+        const newValue = changes.chatFontSize.newValue;
+        if (typeof newValue === 'number') {
+          setChatFontSize(newValue);
+        }
+      }
+    };
+
+    browser.storage.onChanged.addListener(handleStorageChange);
+    return () => browser.storage.onChanged.removeListener(handleStorageChange);
+  }, []);
 
   return (
     <main className="reader">
@@ -43,6 +74,7 @@ function App() {
         onInputChange={chatHistory.handleChatInputChange}
         onInputKeyDown={chatHistory.handleChatInputKeyDown}
         onLoadOlderMessages={() => void chatHistory.handleLoadOlderMessages()}
+        fontSizePixels={chatFontSize}
       />
 
       <SettingsDialog

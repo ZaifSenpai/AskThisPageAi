@@ -173,6 +173,34 @@ export function SettingsDialog({
           />
         </div>
 
+        <div className="settings-field">
+          <label htmlFor="chat-font-size">Chat font size</label>
+          <select
+            aria-describedby="chat-font-size-hint"
+            disabled={
+              isLoadingSettings ||
+              isSavingSettings ||
+              settingsLoadError !== null
+            }
+            id="chat-font-size"
+            name="chatFontSize"
+            value={settingsDraft.chatFontSize}
+            onChange={(event) => {
+              const chatFontSize = Number(event.currentTarget.value);
+              onSettingsChange((current) => ({ ...current, chatFontSize }));
+            }}
+          >
+            {Array.from({ length: 9 }, (_, index) => index + 12).map((size) => (
+              <option key={size} value={size}>
+                {size}px
+              </option>
+            ))}
+          </select>
+          <p className="settings-field-hint" id="chat-font-size-hint">
+            Adjust the font size for messages in the chat.
+          </p>
+        </div>
+
         <p className="settings-storage-note">
           Settings are stored locally in this browser and are not encrypted or
           synced.

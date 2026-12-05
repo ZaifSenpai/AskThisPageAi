@@ -2,6 +2,10 @@ import { useCallback, useState, type FormEvent } from 'react';
 
 import type { SettingsDraft } from '../types';
 
+const DEFAULT_CHAT_FONT_SIZE = 15;
+const MIN_CHAT_FONT_SIZE = 12;
+const MAX_CHAT_FONT_SIZE = 20;
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
@@ -21,10 +25,15 @@ export function useSettingsDialog() {
   const [settingsDraft, setSettingsDraft] = useState<SettingsDraft>({
     geminiApiKey: '',
     geminiModel: '',
+    chatFontSize: DEFAULT_CHAT_FONT_SIZE,
   });
 
   const openSettings = useCallback(async () => {
-    setSettingsDraft({ geminiApiKey: '', geminiModel: '' });
+    setSettingsDraft({
+      geminiApiKey: '',
+      geminiModel: '',
+      chatFontSize: DEFAULT_CHAT_FONT_SIZE,
+    });
     setSettingsLoadError(null);
     setSettingsSaveError(null);
     setIsLoadingSettings(true);
@@ -34,6 +43,7 @@ export function useSettingsDialog() {
       const savedSettings = await browser.storage.local.get([
         'geminiApiKey',
         'geminiModel',
+        'chatFontSize',
       ]);
       setSettingsDraft({
         geminiApiKey:
@@ -44,6 +54,10 @@ export function useSettingsDialog() {
           typeof savedSettings.geminiModel === 'string'
             ? savedSettings.geminiModel
             : '',
+        chatFontSize:
+          typeof savedSettings.chatFontSize === 'number'
+            ? savedSettings.chatFontSize
+            : DEFAULT_CHAT_FONT_SIZE,
       });
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -75,6 +89,10 @@ export function useSettingsDialog() {
         await browser.storage.local.set({
           geminiApiKey: settingsDraft.geminiApiKey.trim(),
           geminiModel: settingsDraft.geminiModel.trim(),
+          chatFontSize: Math.max(
+            MIN_CHAT_FONT_SIZE,
+            Math.min(MAX_CHAT_FONT_SIZE, settingsDraft.chatFontSize),
+          ),
         });
         setIsSettingsOpen(false);
       } catch (error) {
@@ -100,5 +118,8 @@ export function useSettingsDialog() {
     openSettings,
     closeSettings,
     saveSettings,
+    DEFAULT_CHAT_FONT_SIZE,
+    MIN_CHAT_FONT_SIZE,
+    MAX_CHAT_FONT_SIZE,
   };
 }
