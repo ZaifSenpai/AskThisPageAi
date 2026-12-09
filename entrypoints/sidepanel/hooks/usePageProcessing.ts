@@ -1,7 +1,7 @@
+import { toast } from 'sonner';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { isArticleResponse } from '../../../utils/article-messaging';
-import type { StatusIndicatorState } from '../types';
 import { useActivePageIndex } from './useActivePageIndex';
 
 type EmbeddingServiceState = 'idle' | 'initializing' | 'ready' | 'error';
@@ -281,6 +281,55 @@ export function usePageProcessing() {
   }, [embeddingServiceState, markdown, pageUrl]);
 
   useEffect(() => {
+    if (pageState === 'unsupported') {
+      toast.error(pageError ?? 'This page cannot be read by the extension.', {
+        id: 'index-page-error',
+      });
+    }
+  }, [pageState, pageError]);
+
+  useEffect(() => {
+    if (embeddingResultState === 'error') {
+      toast.error(embeddingResultError ?? 'Indexing failed.', {
+        id: 'index-embedding-error',
+      });
+    }
+  }, [embeddingResultState, embeddingResultError]);
+
+  useEffect(() => {
+    const isCollecting = pageState === 'collecting';
+    if (!isCollecting && embeddingResultState !== 'loading') {
+      toast.dismiss('index-progress');
+      return;
+    }
+
+    const message = isCollecting
+      ? 'Collecting page content…'
+      : `Indexing page • ${Math.round(embeddingProgress ?? 0)}% • ${
+          estimatedRemainingMs === null
+            ? 'estimating time…'
+            : `${formatEstimatedTimeRemaining(estimatedRemainingMs)} remaining`
+        }`;
+    toast.loading(message, { id: 'index-progress', duration: Infinity });
+  }, [pageState, embeddingResultState, embeddingProgress, estimatedRemainingMs]);
+
+  useEffect(() => {
+    if (embeddingResultState === 'ready') {
+      toast.success('Page indexed successfully.', {
+        id: 'index-success',
+      });
+    }
+  }, [embeddingResultState]);
+
+  useEffect(() => {
+    if (embeddingServiceState === 'error') {
+      toast.error(embeddingServiceError ?? 'Indexing service unavailable.', {
+        id: 'index-service-error',
+      });
+    }
+  }, [embeddingServiceState, embeddingServiceError]);
+
+  useEffect(() => {
     isMounted.current = true;
 
     return () => {
@@ -370,22 +419,6 @@ export function usePageProcessing() {
     };
   }, [resetPageIndexStatus]);
 
-  const embeddingServiceMessage =
-    embeddingServiceState === 'initializing'
-      ? 'Not Ready · Initializing…'
-      : embeddingServiceState === 'ready'
-        ? 'Ready'
-        : embeddingServiceState === 'error'
-          ? `Not Ready · ${embeddingServiceError ?? 'Initialization failed.'}`
-          : 'Not Ready';
-  const embeddingServiceIndicator: StatusIndicatorState =
-    embeddingServiceState === 'initializing'
-      ? 'loading'
-      : embeddingServiceState === 'ready'
-        ? 'ready'
-        : embeddingServiceState === 'error'
-          ? 'error'
-          : 'idle';
   const showingProcessingPage =
     processingLocation !== null &&
     processingLocation.tabId === activePage.tabId &&
@@ -399,9 +432,9 @@ export function usePageProcessing() {
     activePage.status === 'checking'
       ? 'Checking page index…'
       : activePage.status === 'indexed'
-        ? 'Indexed · Click Process to re-index'
+        ? 'Indexed · Click the index button to re-index'
         : activePage.status === 'not-indexed'
-          ? 'Not indexed · Click Process to start'
+          ? 'Not indexed · Click the index button to start'
           : activePage.status === 'unavailable'
             ? 'Page unavailable · Open or refresh a webpage'
             : `Could not check index · ${activePage.error ?? 'Unknown error'}`;
@@ -423,24 +456,6 @@ export function usePageProcessing() {
                 : waitingForService
                   ? 'Waiting for indexing service…'
                   : pageIndexMessage;
-  const embeddingIndicator: StatusIndicatorState =
-    showingProcessingPage && pageState === 'collecting'
-      ? 'loading'
-      : showingProcessingPage && pageState === 'unsupported'
-        ? 'error'
-        : showingProcessingPage && embeddingResultState === 'loading'
-          ? 'loading'
-          : showingProcessingPage && embeddingResultState === 'error'
-            ? 'error'
-            : showingProcessingPage && pageState === 'ready' && embeddingServiceState === 'error'
-                ? 'error'
-                : waitingForService || activePage.status === 'checking'
-                  ? 'loading'
-                  : activePage.status === 'indexed'
-                    ? 'ready'
-                    : activePage.status === 'error'
-                      ? 'error'
-                      : 'idle';
 
   return {
     loadArticle,
@@ -451,9 +466,9 @@ export function usePageProcessing() {
       (markdown !== null &&
         (embeddingServiceState === 'idle' ||
           embeddingServiceState === 'initializing')),
-    embeddingServiceMessage,
-    embeddingServiceIndicator,
     embeddingMessage,
-    embeddingIndicator,
+    isServiceReady: embeddingServiceState === 'ready',
+    isIndexed: activePage.status === 'indexed',
+    isNotIndexed: activePage.status === 'not-indexed',
   };
 }

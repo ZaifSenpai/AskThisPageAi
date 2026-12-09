@@ -57,6 +57,10 @@ mock.module('react', {
   },
 });
 
+mock.module('sonner', {
+  namedExports: { toast: { error: () => {}, success: () => {}, loading: () => {}, dismiss: () => {} } },
+});
+
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL?.endsWith('/hooks/usePageProcessing.ts')) {

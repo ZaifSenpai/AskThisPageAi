@@ -226,7 +226,7 @@ export function SettingsDialog({
             value={settingsDraft.geminiApiKey}
           />
           <p className="settings-api-link">
-            Get you Gemini API key from{' '}
+            Get you Free Gemini API key from{' '}
             <a
               href="https://aistudio.google.com/api-keys"
               target="_blank"

@@ -19,10 +19,13 @@
     "@huggingface/transformers": "^4.3.2",
     "@mozilla/readability": "^0.6.0",
     "@orama/orama": "^3.1.18",
+    "@tippyjs/react": "^4.2.6",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.87.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
+    "sonner": "^2.0.8",
+    "tippy.js": "^6.3.7",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2"
   },

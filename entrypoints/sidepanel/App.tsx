@@ -1,11 +1,11 @@
 import { ChatPanel } from './components/ChatPanel';
-import { PageProcessingPanel } from './components/PageProcessingPanel';
 import { ReaderHeader } from './components/ReaderHeader';
 import { SettingsDialog } from './components/SettingsDialog';
 import { useChatHistory } from './hooks/useChatHistory';
 import { usePageProcessing } from './hooks/usePageProcessing';
 import { useSettingsDialog } from './hooks/useSettingsDialog';
 import { useEffect, useState } from 'react';
+import { Toaster } from 'sonner';
 
 function App() {
   const pageProcessing = usePageProcessing();
@@ -47,15 +47,11 @@ function App() {
       <ReaderHeader
         onOpenSettings={() => void settings.openSettings()}
         settingsOpen={settings.isSettingsOpen}
-      />
-
-      <PageProcessingPanel
-        embeddingServiceMessage={pageProcessing.embeddingServiceMessage}
-        embeddingServiceIndicator={pageProcessing.embeddingServiceIndicator}
-        embeddingMessage={pageProcessing.embeddingMessage}
-        embeddingIndicator={pageProcessing.embeddingIndicator}
-        isProcessing={pageProcessing.isProcessing}
-        onProcess={() => void pageProcessing.loadArticle()}
+        isIndexed={pageProcessing.isIndexed}
+        isNotIndexed={pageProcessing.isNotIndexed}
+        isIndexing={pageProcessing.isProcessing}
+        canIndex={pageProcessing.isServiceReady && !pageProcessing.isProcessing}
+        onIndexPage={() => void pageProcessing.loadArticle()}
       />
 
       <ChatPanel
@@ -74,6 +70,8 @@ function App() {
         onLoadOlderMessages={() => void chatHistory.handleLoadOlderMessages()}
         fontSizePixels={chatFontSize}
       />
+
+      <Toaster position="top-center" richColors closeButton />
 
       <SettingsDialog
         isOpen={settings.isSettingsOpen}
