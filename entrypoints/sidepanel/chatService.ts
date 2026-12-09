@@ -5,7 +5,6 @@ import { DEFAULT_GEMINI_MODEL } from './constants';
 
 const MAX_ADDITIONAL_CONTEXT_REQUESTS = 3;
 const MAX_CHAT_HISTORY_PAIRS = 3;
-const DEBUG_MESSAGE =  "- DEBUG: Explain why you did (or did not) ask for more context.";
 
 function generatePrompt(
   history: string,
@@ -44,8 +43,6 @@ ${context}
 ${message}
 \`\`\`
   `.trim();
-
-  console.log('🚀 ~ generatePrompt ~ prompt:', prompt);
 
   return prompt;
 }

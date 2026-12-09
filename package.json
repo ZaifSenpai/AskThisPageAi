@@ -2,7 +2,11 @@
   "name": "ask-this-page-ai",
   "version": "0.0.0",
   "private": true,
-  "description": "manifest.json description",
+  "description": "Ask questions about indexed web pages using local retrieval and Gemini.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZaifSenpai/AskThisPageAi.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "wxt",
@@ -12,6 +16,7 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "compile": "tsc --noEmit",
+    "test": "node --experimental-strip-types --experimental-test-module-mocks --test tests/*.test.ts",
     "postinstall": "wxt prepare"
   },
   "dependencies": {

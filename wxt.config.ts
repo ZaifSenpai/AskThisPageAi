@@ -25,7 +25,7 @@ export default defineConfig({
   }),
   manifest: {
     name: 'Ask This Page AI',
-    description: 'Extract readable article content from the current webpage.',
+    description: 'Ask questions about indexed web pages using Gemini and local retrieval.',
     action: {
       default_title: 'Open Ask This Page AI',
     },
