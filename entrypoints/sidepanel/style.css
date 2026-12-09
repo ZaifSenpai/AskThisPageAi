@@ -238,7 +238,7 @@ body {
 }
 
 .card-button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.65;
 }
 
@@ -356,7 +356,7 @@ body {
 }
 
 .chat-history-pagination button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.65;
 }
 
@@ -492,6 +492,28 @@ body {
   font: inherit;
 }
 
+.settings-field select {
+  appearance: none;
+  padding-inline-end: 2.5rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 1.05rem center, right 0.75rem center;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+}
+
+.settings-field select:dir(rtl) {
+  background-position: left 0.75rem center, left 1.05rem center;
+}
+
+@media (forced-colors: active) {
+  .settings-field select {
+    appearance: auto;
+    background-image: none;
+  }
+}
+
 .settings-field input:focus-visible,
 .settings-field select:focus-visible,
 .settings-trigger:focus-visible,
@@ -502,7 +524,7 @@ body {
 
 .settings-field input:disabled,
 .settings-field select:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.65;
 }
 
@@ -566,7 +588,7 @@ body {
 }
 
 .settings-button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.65;
 }
 

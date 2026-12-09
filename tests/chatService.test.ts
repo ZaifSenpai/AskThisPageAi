@@ -8,11 +8,23 @@ const prompts: string[] = [];
 const searches: { text: string; limit?: number }[] = [];
 let responses: string[] = [];
 let searchResults: Record<string, SearchResult[]> = {};
+let savedApiKey = 'test-key';
+let modelPages: { name?: string }[][] = [];
+const modelApiKeys: string[] = [];
 
 mock.module('@google/genai', {
   namedExports: {
     GoogleGenAI: class {
+      constructor({ apiKey }: { apiKey: string }) {
+        modelApiKeys.push(apiKey);
+      }
+
       models = {
+        list: async () => ({
+          async *[Symbol.asyncIterator]() {
+            for (const page of modelPages) yield* page;
+          },
+        }),
         generateContent: async ({ contents }: { contents: string }) => {
           prompts.push(contents);
           return { text: responses.shift(), modelVersion: 'test-model' };
@@ -38,7 +50,7 @@ Object.defineProperty(globalThis, 'browser', {
   configurable: true,
   value: {
     storage: {
-      local: { get: async () => ({ geminiApiKey: 'test-key' }) },
+      local: { get: async () => ({ geminiApiKey: savedApiKey }) },
     },
     runtime: {
       sendMessage: async ({ text, limit }: { text: string; limit?: number }) => {
@@ -49,7 +61,7 @@ Object.defineProperty(globalThis, 'browser', {
   },
 });
 
-const { sendAgentMessage } = await import('../entrypoints/sidepanel/chatService.ts');
+const { getAvailableModels, sendAgentMessage } = await import('../entrypoints/sidepanel/chatService.ts');
 const chunk = (id: string, text: string): SearchResult => ({
   id,
   text,
@@ -64,6 +76,29 @@ beforeEach(() => {
   searches.length = 0;
   responses = [];
   searchResults = {};
+  savedApiKey = 'test-key';
+  modelPages = [];
+  modelApiKeys.length = 0;
+});
+
+test('lists all model pages using the unsaved API key', async () => {
+  modelPages = [
+    [{ name: 'models/gemini-3.1-flash-lite' }, {}],
+    [{ name: 'models/gemini-other' }],
+  ];
+
+  assert.deepEqual(await getAvailableModels('  draft-key  '), [
+    'gemini-3.1-flash-lite',
+    'gemini-other',
+  ]);
+  assert.deepEqual(modelApiKeys, ['draft-key']);
+});
+
+test('uses the saved API key only when no key is supplied', async () => {
+  await getAvailableModels();
+  assert.deepEqual(modelApiKeys, ['test-key']);
+  await assert.rejects(getAvailableModels('  '), /API key is not set/);
+  assert.deepEqual(modelApiKeys, ['test-key']);
 });
 
 test('allows three follow-ups and includes each retrieved chunk only once', async () => {

@@ -190,21 +190,22 @@ async function fetchApiSettings(): Promise<{
   };
 }
 
-export async function getAvailableModels(): Promise<string[]> {
-  const settings = await fetchApiSettings();
-  const apiKey = settings.geminiApiKey;
+export async function getAvailableModels(apiKey?: string): Promise<string[]> {
+  const key = (apiKey ?? (await fetchApiSettings()).geminiApiKey).trim();
 
-  if (!apiKey) {
+  if (!key) {
     throw new Error(
       'Gemini API key is not set. Please configure it in the extension settings.',
     );
   }
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey: key });
   const models = await ai.models.list();
-  return models.page
-    .map((model) => model.name?.split('/')[1] || '')
-    .filter(Boolean);
+  const names: string[] = [];
+  for await (const model of models) {
+    if (model.name) names.push(model.name.replace(/^models\//, ''));
+  }
+  return names;
 }
 
 type SendAgentMessageResult = {

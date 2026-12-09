@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type Dispatch,
   type FormEventHandler,
   type MouseEvent,
@@ -9,6 +10,7 @@ import {
 
 import type { SettingsDraft } from '../types';
 import { DEFAULT_GEMINI_MODEL } from '../constants';
+import { getAvailableModels } from '../chatService';
 import { ClearHistoryAction } from './ClearHistoryAction';
 
 interface SettingsDialogProps {
@@ -41,6 +43,44 @@ export function SettingsDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const geminiApiKeyInputRef = useRef<HTMLInputElement>(null);
   const shouldFocusGeminiApiKeyRef = useRef(false);
+  const [modelRequest, setModelRequest] = useState<{
+    apiKey: string;
+    models: string[];
+    status: 'loading' | 'ready' | 'error';
+  } | null>(null);
+  const [modelRetry, setModelRetry] = useState(0);
+  const apiKey = settingsDraft.geminiApiKey.trim();
+
+  useEffect(() => {
+    if (!isOpen || isLoadingSettings || settingsLoadError || !apiKey) {
+      setModelRequest(null);
+      return;
+    }
+
+    let active = true;
+    setModelRequest({ apiKey, models: [], status: 'loading' });
+    const timer = window.setTimeout(async () => {
+      try {
+        const models = await getAvailableModels(apiKey);
+        if (active) setModelRequest({ apiKey, models, status: 'ready' });
+      } catch (error) {
+        if (!active) return;
+        console.error('Failed to load Gemini models:', error);
+        setModelRequest({ apiKey, models: [], status: 'error' });
+      }
+    }, 500);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [apiKey, isOpen, isLoadingSettings, settingsLoadError, modelRetry]);
+
+  const currentModelRequest =
+    isOpen && apiKey && modelRequest?.apiKey === apiKey ? modelRequest : null;
+  const models = currentModelRequest?.models ?? [];
+  const modelStatus = apiKey ? currentModelRequest?.status ?? 'loading' : 'empty';
+  const selectedModel = settingsDraft.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -143,34 +183,71 @@ export function SettingsDialog({
 
         <div className="settings-field">
           <label htmlFor="gemini-model">Model</label>
-          <input
-            autoComplete="off"
+          <select
+            aria-describedby="gemini-model-hint"
             disabled={
               isLoadingSettings ||
               isSavingSettings ||
-              settingsLoadError !== null
+              settingsLoadError !== null ||
+              modelStatus !== 'ready' ||
+              models.length === 0
             }
             id="gemini-model"
             name="geminiModel"
-            autoCapitalize="none"
             onChange={(event) => {
               const geminiModel = event.currentTarget.value;
               onSettingsChange((current) => ({ ...current, geminiModel }));
             }}
-            onKeyDown={(event) => {
-              if (event.key === 'Tab' && !event.currentTarget.value) {
-                event.preventDefault();
-                onSettingsChange((current) => ({
-                  ...current,
-                  geminiModel: DEFAULT_GEMINI_MODEL,
-                }));
-              }
-            }}
-            placeholder={DEFAULT_GEMINI_MODEL}
-            spellCheck={false}
-            type="text"
-            value={settingsDraft.geminiModel}
-          />
+            value={modelStatus === 'ready' && models.length > 0 ? selectedModel : ''}
+          >
+            {modelStatus !== 'ready' || models.length === 0 ? (
+              <option value="">
+                {modelStatus === 'empty'
+                  ? 'Enter an API key first'
+                  : modelStatus === 'loading'
+                    ? 'Loading models…'
+                    : modelStatus === 'error'
+                      ? 'Could not load models'
+                      : 'No models available'}
+              </option>
+            ) : (
+              <>
+                {!models.includes(selectedModel) && (
+                  <option value={selectedModel} disabled>
+                    {selectedModel} (not available)
+                  </option>
+                )}
+                {models.map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </>
+            )}
+          </select>
+          <p
+            className={modelStatus === 'error' ? 'settings-message settings-message-error' : 'settings-field-hint'}
+            id="gemini-model-hint"
+            role={modelStatus === 'error' ? 'alert' : 'status'}
+          >
+            {modelStatus === 'error'
+              ? 'Could not load models. Check your API key and try again.'
+              : modelStatus === 'ready' && models.length === 0
+                ? 'No models were returned for this API key.'
+                : modelStatus === 'ready' && !models.includes(selectedModel)
+                  ? 'The selected model is not available for this API key. Choose another model.'
+                  : ''}
+          </p>
+          {modelStatus === 'error' && (
+            <button
+              className="settings-button settings-button-secondary"
+              disabled={isSavingSettings}
+              onClick={() => setModelRetry((retry) => retry + 1)}
+              type="button"
+            >
+              Retry loading models
+            </button>
+          )}
         </div>
 
         <div className="settings-field">
