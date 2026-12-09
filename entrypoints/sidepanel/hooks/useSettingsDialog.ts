@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import type { SettingsDraft } from '../types';
 
@@ -27,13 +27,70 @@ export function useSettingsDialog() {
     geminiModel: '',
     chatFontSize: DEFAULT_CHAT_FONT_SIZE,
   });
+  const draftRef = useRef(settingsDraft);
+  const dirtyFields = useRef(new Set<keyof SettingsDraft>());
+  const savingRef = useRef(false);
+
+  const persistChanges = useCallback(async () => {
+    if (savingRef.current || dirtyFields.current.size === 0) return;
+
+    savingRef.current = true;
+    setIsSavingSettings(true);
+    setSettingsSaveError(null);
+    try {
+      while (dirtyFields.current.size > 0) {
+        const snapshot = draftRef.current;
+        const fields = [...dirtyFields.current];
+        const changes: Partial<SettingsDraft> = {};
+        if (fields.includes('geminiApiKey')) {
+          changes.geminiApiKey = snapshot.geminiApiKey.trim();
+        }
+        if (fields.includes('geminiModel')) {
+          changes.geminiModel = snapshot.geminiModel.trim();
+        }
+        if (fields.includes('chatFontSize')) {
+          changes.chatFontSize = Math.max(
+            MIN_CHAT_FONT_SIZE,
+            Math.min(MAX_CHAT_FONT_SIZE, snapshot.chatFontSize),
+          );
+        }
+        await browser.storage.local.set(changes);
+        for (const field of fields) {
+          if (draftRef.current[field] === snapshot[field]) {
+            dirtyFields.current.delete(field);
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Failed to save settings:', error);
+      setSettingsSaveError(
+        `Could not save settings. ${getErrorMessage(error)} Retry saving or close to discard unsaved changes.`,
+      );
+    } finally {
+      savingRef.current = false;
+      setIsSavingSettings(false);
+    }
+  }, []);
+
+  const changeSettings = useCallback((changes: Partial<SettingsDraft>) => {
+    const updated = { ...draftRef.current, ...changes };
+    draftRef.current = updated;
+    setSettingsDraft(updated);
+    if (changes.geminiApiKey !== undefined) dirtyFields.current.add('geminiApiKey');
+    if (changes.geminiModel !== undefined) dirtyFields.current.add('geminiModel');
+    if (changes.chatFontSize !== undefined) dirtyFields.current.add('chatFontSize');
+    void persistChanges();
+  }, [persistChanges]);
 
   const openSettings = useCallback(async () => {
-    setSettingsDraft({
+    const initialDraft = {
       geminiApiKey: '',
       geminiModel: '',
       chatFontSize: DEFAULT_CHAT_FONT_SIZE,
-    });
+    };
+    draftRef.current = initialDraft;
+    dirtyFields.current.clear();
+    setSettingsDraft(initialDraft);
     setSettingsLoadError(null);
     setSettingsSaveError(null);
     setIsLoadingSettings(true);
@@ -45,7 +102,7 @@ export function useSettingsDialog() {
         'geminiModel',
         'chatFontSize',
       ]);
-      setSettingsDraft({
+      const loadedDraft = {
         geminiApiKey:
           typeof savedSettings.geminiApiKey === 'string'
             ? savedSettings.geminiApiKey
@@ -58,7 +115,9 @@ export function useSettingsDialog() {
           typeof savedSettings.chatFontSize === 'number'
             ? savedSettings.chatFontSize
             : DEFAULT_CHAT_FONT_SIZE,
-      });
+      };
+      draftRef.current = loadedDraft;
+      setSettingsDraft(loadedDraft);
     } catch (error) {
       console.error('Failed to load settings:', error);
       setSettingsLoadError(
@@ -70,42 +129,12 @@ export function useSettingsDialog() {
   }, []);
 
   const closeSettings = useCallback(() => {
-    if (isSavingSettings) return;
+    if (savingRef.current) return;
 
     setSettingsLoadError(null);
     setSettingsSaveError(null);
     setIsSettingsOpen(false);
-  }, [isSavingSettings]);
-
-  const saveSettings = useCallback(
-    async (event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      if (isLoadingSettings || settingsLoadError || isSavingSettings) return;
-
-      setIsSavingSettings(true);
-      setSettingsSaveError(null);
-
-      try {
-        await browser.storage.local.set({
-          geminiApiKey: settingsDraft.geminiApiKey.trim(),
-          geminiModel: settingsDraft.geminiModel.trim(),
-          chatFontSize: Math.max(
-            MIN_CHAT_FONT_SIZE,
-            Math.min(MAX_CHAT_FONT_SIZE, settingsDraft.chatFontSize),
-          ),
-        });
-        setIsSettingsOpen(false);
-      } catch (error) {
-        console.error('Failed to save settings:', error);
-        setSettingsSaveError(
-          `Could not save settings. ${getErrorMessage(error)}`,
-        );
-      } finally {
-        setIsSavingSettings(false);
-      }
-    },
-    [isLoadingSettings, isSavingSettings, settingsDraft, settingsLoadError],
-  );
+  }, []);
 
   return {
     isSettingsOpen,
@@ -114,10 +143,10 @@ export function useSettingsDialog() {
     settingsLoadError,
     settingsSaveError,
     settingsDraft,
-    setSettingsDraft,
+    changeSettings,
     openSettings,
     closeSettings,
-    saveSettings,
+    retrySavingSettings: persistChanges,
     DEFAULT_CHAT_FONT_SIZE,
     MIN_CHAT_FONT_SIZE,
     MAX_CHAT_FONT_SIZE,

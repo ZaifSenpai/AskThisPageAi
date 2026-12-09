@@ -2,11 +2,9 @@ import {
   useEffect,
   useRef,
   useState,
-  type Dispatch,
-  type FormEventHandler,
   type MouseEvent,
-  type SetStateAction,
 } from 'react';
+import { X } from 'lucide-react';
 
 import type { SettingsDraft } from '../types';
 import { DEFAULT_GEMINI_MODEL } from '../constants';
@@ -23,8 +21,8 @@ interface SettingsDialogProps {
   settingsDraft: SettingsDraft;
   canClearHistory: boolean;
   canClearIndex: boolean;
-  onSettingsChange: Dispatch<SetStateAction<SettingsDraft>>;
-  onSave: FormEventHandler<HTMLFormElement>;
+  onSettingsChange: (changes: Partial<SettingsDraft>) => void;
+  onRetrySave: () => void;
   onClose: () => void;
   onClearHistory: () => Promise<void>;
   onClearIndex: () => Promise<void>;
@@ -40,7 +38,7 @@ export function SettingsDialog({
   canClearHistory,
   canClearIndex,
   onSettingsChange,
-  onSave,
+  onRetrySave,
   onClose,
   onClearHistory,
   onClearIndex,
@@ -170,22 +168,33 @@ export function SettingsDialog({
       ref={dialogRef}
       className="settings-dialog"
       aria-labelledby="settings-dialog-title"
-      aria-busy={isLoadingSettings || isSavingSettings}
+      aria-busy={isLoadingSettings}
       onClick={handleDialogClick}
       onClose={onClose}
       onCancel={(event) => {
         if (isSavingSettings) event.preventDefault();
       }}
     >
-      <header className="settings-dialog-header">
-        <p className="eyebrow">CONFIGURATION</p>
-        <h1 id="settings-dialog-title">Settings</h1>
+      <header className="settings-dialog-header settings-dialog-header-main">
+        <div>
+          <p className="eyebrow">CONFIGURATION</p>
+          <h1 id="settings-dialog-title">Settings</h1>
+        </div>
+        <button
+          aria-label="Close settings"
+          className="settings-close"
+          disabled={isSavingSettings}
+          onClick={onClose}
+          type="button"
+        >
+          <X aria-hidden="true" />
+        </button>
       </header>
 
       <form
         className="settings-form"
         aria-labelledby="settings-dialog-title"
-        onSubmit={onSave}
+        onSubmit={(event) => event.preventDefault()}
       >
         <div className="settings-field">
           <label htmlFor="gemini-api-key">Gemini API key</label>
@@ -195,7 +204,6 @@ export function SettingsDialog({
             autoFocus
             disabled={
               isLoadingSettings ||
-              isSavingSettings ||
               settingsLoadError !== null
             }
             id="gemini-api-key"
@@ -203,7 +211,7 @@ export function SettingsDialog({
             autoCapitalize="none"
             onChange={(event) => {
               const geminiApiKey = event.currentTarget.value;
-              onSettingsChange((current) => ({ ...current, geminiApiKey }));
+              onSettingsChange({ geminiApiKey });
             }}
             spellCheck={false}
             type="password"
@@ -229,7 +237,6 @@ export function SettingsDialog({
             aria-describedby="gemini-model-hint"
             disabled={
               isLoadingSettings ||
-              isSavingSettings ||
               settingsLoadError !== null ||
               modelStatus !== 'ready' ||
               models.length === 0
@@ -238,7 +245,7 @@ export function SettingsDialog({
             name="geminiModel"
             onChange={(event) => {
               const geminiModel = event.currentTarget.value;
-              onSettingsChange((current) => ({ ...current, geminiModel }));
+              onSettingsChange({ geminiModel });
             }}
             value={modelStatus === 'ready' && models.length > 0 ? selectedModel : ''}
           >
@@ -298,7 +305,6 @@ export function SettingsDialog({
             aria-describedby="chat-font-size-hint"
             disabled={
               isLoadingSettings ||
-              isSavingSettings ||
               settingsLoadError !== null
             }
             id="chat-font-size"
@@ -306,7 +312,7 @@ export function SettingsDialog({
             value={settingsDraft.chatFontSize}
             onChange={(event) => {
               const chatFontSize = Number(event.currentTarget.value);
-              onSettingsChange((current) => ({ ...current, chatFontSize }));
+              onSettingsChange({ chatFontSize });
             }}
           >
             {Array.from({ length: 9 }, (_, index) => index + 12).map((size) => (
@@ -366,32 +372,25 @@ export function SettingsDialog({
           </p>
         )}
         {settingsSaveError && (
-          <p className="settings-message settings-message-error" role="alert">
-            {settingsSaveError}
+          <>
+            <p className="settings-message settings-message-error" role="alert">
+              {settingsSaveError}
+            </p>
+            <button
+              className="settings-button settings-button-secondary"
+              onClick={onRetrySave}
+              type="button"
+            >
+              Retry saving
+            </button>
+          </>
+        )}
+        {isSavingSettings && (
+          <p className="settings-message" role="status">
+            Saving settings…
           </p>
         )}
 
-        <div className="settings-actions">
-          <button
-            className="settings-button settings-button-secondary"
-            disabled={isSavingSettings}
-            onClick={onClose}
-            type="button"
-          >
-            Cancel
-          </button>
-          <button
-            className="settings-button settings-button-primary"
-            disabled={
-              isLoadingSettings ||
-              isSavingSettings ||
-              settingsLoadError !== null
-            }
-            type="submit"
-          >
-            {isSavingSettings ? 'Saving…' : 'Save'}
-          </button>
-        </div>
       </form>
     </dialog>
   );

@@ -88,8 +88,8 @@ function App() {
           !chatHistory.isSendingMessage
         }
         canClearIndex={!pageProcessing.isProcessing}
-        onSettingsChange={settings.setSettingsDraft}
-        onSave={settings.saveSettings}
+        onSettingsChange={settings.changeSettings}
+        onRetrySave={() => void settings.retrySavingSettings()}
         onClose={settings.closeSettings}
         onClearHistory={chatHistory.clearHistory}
         onClearIndex={pageProcessing.clearIndex}
