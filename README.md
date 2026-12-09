@@ -4,6 +4,12 @@ A Chrome extension that is being built to support retrieval-augmented generation
 
 The content script runs on HTTP and HTTPS pages. Browser-internal and other protected pages cannot be read.
 
+## Demo
+
+![Ask This Page AI side panel screenshot](./assets/screenshot.jpeg)
+
+[![Watch the demo](https://img.youtube.com/vi/ZcZYL4GPpk8/maxresdefault.jpg)](https://www.youtube.com/watch?v=ZcZYL4GPpk8)
+
 ### Why
 
 This extension explores the scope of implementing retrieval-augmented generation (RAG) directly within the browser, using IndexedDB to store embeddings locally and perform retrieval without relying on external servers.
