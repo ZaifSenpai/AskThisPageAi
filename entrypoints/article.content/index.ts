@@ -56,7 +56,7 @@ function getFallbackContent(documentClone: Document): FallbackContent {
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   registration: "manifest",
-  main() {
+  main(ctx) {
     const markdownConverter = new TurndownService({
       headingStyle: 'atx',
       codeBlockStyle: 'fenced',
@@ -64,8 +64,26 @@ export default defineContentScript({
     });
     markdownConverter.use(gfm);
 
+    ctx.addEventListener(window, 'wxt:locationchange', () => {
+      void browser.runtime.sendMessage({
+        target: 'sidepanel',
+        status: 'page_location_changed',
+      }).catch((error: unknown) => {
+        console.debug('Could not notify the side panel of page navigation:', error);
+      });
+    });
+
     browser.runtime.onMessage.addListener(
       (message: unknown, _sender, sendResponse) => {
+        if (
+          typeof message === 'object' &&
+          message !== null &&
+          'type' in message &&
+          message.type === 'GET_PAGE_URL'
+        ) {
+          sendResponse({ pageUrl: window.location.href });
+          return;
+        }
         if (!isExtractArticleMessage(message)) return;
 
         const article = new Readability(

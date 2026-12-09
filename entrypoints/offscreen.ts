@@ -1,5 +1,6 @@
 import {
   clearVectorDB,
+  isPageIndexed,
   saveEmbeddingsToDB,
   searchVectorDB,
   type VectorInputRecord,
@@ -216,7 +217,7 @@ export default defineUnlistedScript(() => {
   }
 
   async function sendStatus(
-    status: 'loading' | 'ready' | 'embedding_progress' | 'complete' | 'error' | 'index_cleared',
+    status: 'loading' | 'ready' | 'embedding_progress' | 'complete' | 'error' | 'index_cleared' | 'index_changed',
     details: Record<string, unknown> = {},
   ): Promise<void> {
     try {
@@ -257,6 +258,7 @@ export default defineUnlistedScript(() => {
     rawMarkdown: string,
     pageUrl: string,
     generation: number,
+    requestId: string | undefined,
     batchSize = EMBEDDING_BATCH_SIZE,
   ): Promise<VectorInputRecord[]> {
     if (!Number.isInteger(batchSize) || batchSize < 1) {
@@ -301,12 +303,10 @@ export default defineUnlistedScript(() => {
           );
         }
 
-        const chunkUrl = new URL(sourceUrl);
-        chunkUrl.hash = `chunk-${chunkIndex}`;
         const start = j * hiddenSize;
 
         records.push({
-          id: chunkUrl.href,
+          id: JSON.stringify([sourceUrl, chunkIndex]),
           text,
           embedding: rawData.slice(start, start + hiddenSize),
           metadata: {
@@ -325,6 +325,7 @@ export default defineUnlistedScript(() => {
         progress,
         completedChunks,
         totalChunks: chunks.length,
+        requestId,
       });
     }
 
@@ -350,7 +351,7 @@ export default defineUnlistedScript(() => {
 
   async function handleRuntimeMessage(
     message: Record<string, unknown>,
-  ): Promise<{ ok: true; results?: VectorSearchResult[] }> {
+  ): Promise<{ ok: true; results?: VectorSearchResult[]; indexed?: boolean }> {
     switch (message.type) {
       case 'init':
         await initModel();
@@ -378,14 +379,24 @@ export default defineUnlistedScript(() => {
           message.text,
           message.pageUrl,
           generation,
+          typeof message.requestId === 'string' ? message.requestId : undefined,
         );
         if (generation !== indexGeneration) {
           throw new Error('Indexing was cancelled because the page index was cleared.');
         }
         await saveEmbeddingsToDB(records);
-        if (generation === indexGeneration) await sendStatus('complete');
+        if (generation === indexGeneration) {
+          await sendStatus('index_changed', { pageUrl: new URL(message.pageUrl).href });
+          await sendStatus('complete', { requestId: message.requestId });
+        }
         return { ok: true };
       }
+
+      case 'page_index_status':
+        if (typeof message.pageUrl !== 'string' || !message.pageUrl.trim()) {
+          throw new Error('A page URL is required to check its index status.');
+        }
+        return { ok: true, indexed: await isPageIndexed(message.pageUrl) };
 
       case 'clear_index': {
         if (isClearingIndex) {

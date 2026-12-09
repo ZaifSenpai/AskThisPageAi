@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { isArticleResponse } from '../../../utils/article-messaging';
 import type { StatusIndicatorState } from '../types';
+import { useActivePageIndex } from './useActivePageIndex';
 
 type EmbeddingServiceState = 'idle' | 'initializing' | 'ready' | 'error';
 type EmbeddingResultState = 'idle' | 'loading' | 'ready' | 'error';
@@ -29,8 +30,13 @@ function formatEstimatedTimeRemaining(milliseconds: number): string {
 }
 
 export function usePageProcessing() {
+  const activePage = useActivePageIndex();
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [pageUrl, setPageUrl] = useState<string | null>(null);
+  const [processingLocation, setProcessingLocation] = useState<{
+    tabId: number;
+    pageUrl: string | null;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [pageState, setPageState] = useState<PageState>('idle');
   const [pageError, setPageError] = useState<string | null>(null);
@@ -55,13 +61,16 @@ export function usePageProcessing() {
   const latestRequest = useRef(0);
   const lastEmbeddingRequestKey = useRef<string | null>(null);
   const embeddingStartedAt = useRef<number | null>(null);
+  const embeddingRequestId = useRef<string | null>(null);
 
   const resetPageIndexStatus = useCallback(() => {
     latestRequest.current += 1;
     lastEmbeddingRequestKey.current = null;
     embeddingStartedAt.current = null;
+    embeddingRequestId.current = null;
     setMarkdown(null);
     setPageUrl(null);
+    setProcessingLocation(null);
     setIsLoading(false);
     setPageState('idle');
     setPageError(null);
@@ -127,6 +136,7 @@ export function usePageProcessing() {
     setPageError(null);
     setMarkdown(null);
     setPageUrl(null);
+    setProcessingLocation(null);
     setEmbeddingResultState('idle');
     setEmbeddingProgress(null);
     setEstimatedRemainingMs(null);
@@ -148,6 +158,11 @@ export function usePageProcessing() {
       if (typeof tab?.id !== 'number') {
         throw new Error('No active browser tab was found.');
       }
+      if (!isMounted.current || requestId !== latestRequest.current) return;
+      setProcessingLocation({
+        tabId: tab.id,
+        pageUrl: activePage.tabId === tab.id ? activePage.pageUrl : null,
+      });
 
       const response: unknown = await browser.tabs.sendMessage(tab.id, {
         type: 'EXTRACT_ARTICLE',
@@ -163,6 +178,7 @@ export function usePageProcessing() {
         setPageState('ready');
         setMarkdown(response.markdown);
         setPageUrl(response.pageUrl);
+        setProcessingLocation({ tabId: tab.id, pageUrl: response.pageUrl });
       } else {
         setPageState('unsupported');
         setPageError(response.error);
@@ -179,7 +195,12 @@ export function usePageProcessing() {
         setIsLoading(false);
       }
     }
-  }, [embeddingServiceState, initEmbeddingService]);
+  }, [
+    activePage.pageUrl,
+    activePage.tabId,
+    embeddingServiceState,
+    initEmbeddingService,
+  ]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -209,6 +230,8 @@ export function usePageProcessing() {
     setEstimatedRemainingMs(null);
     embeddingStartedAt.current = performance.now();
     setEmbeddingResultError(null);
+    const requestId = crypto.randomUUID();
+    embeddingRequestId.current = requestId;
 
     let isCurrentRequest = true;
 
@@ -219,6 +242,7 @@ export function usePageProcessing() {
           type: 'embed',
           text: markdown,
           pageUrl,
+          requestId,
         });
 
         if (isCurrentRequest && (!isRecord(response) || response.ok !== true)) {
@@ -250,6 +274,9 @@ export function usePageProcessing() {
 
     return () => {
       isCurrentRequest = false;
+      if (embeddingRequestId.current === requestId) {
+        embeddingRequestId.current = null;
+      }
     };
   }, [embeddingServiceState, markdown, pageUrl]);
 
@@ -276,6 +303,7 @@ export function usePageProcessing() {
           setEmbeddingServiceError(null);
           break;
         case 'embedding_progress':
+          if (!embeddingRequestId.current || message.requestId !== embeddingRequestId.current) break;
           if (
             typeof message.progress === 'number' &&
             Number.isFinite(message.progress)
@@ -305,6 +333,7 @@ export function usePageProcessing() {
           }
           break;
         case 'complete':
+          if (!embeddingRequestId.current || message.requestId !== embeddingRequestId.current) break;
           setEmbeddingServiceState('ready');
           setEmbeddingServiceError(null);
           setEmbeddingResultState('ready');
@@ -357,40 +386,61 @@ export function usePageProcessing() {
         : embeddingServiceState === 'error'
           ? 'error'
           : 'idle';
+  const showingProcessingPage =
+    processingLocation !== null &&
+    processingLocation.tabId === activePage.tabId &&
+    (processingLocation.pageUrl === null ||
+      processingLocation.pageUrl === activePage.pageUrl);
+  const waitingForService =
+    showingProcessingPage &&
+    pageState === 'ready' &&
+    (embeddingServiceState === 'idle' || embeddingServiceState === 'initializing');
+  const pageIndexMessage =
+    activePage.status === 'checking'
+      ? 'Checking page index…'
+      : activePage.status === 'indexed'
+        ? 'Indexed · Click Process to re-index'
+        : activePage.status === 'not-indexed'
+          ? 'Not indexed · Click Process to start'
+          : activePage.status === 'unavailable'
+            ? 'Page unavailable · Open or refresh a webpage'
+            : `Could not check index · ${activePage.error ?? 'Unknown error'}`;
   const embeddingMessage =
-    pageState === 'collecting'
+    showingProcessingPage && pageState === 'collecting'
       ? 'Collecting data'
-      : pageState === 'unsupported'
+      : showingProcessingPage && pageState === 'unsupported'
         ? `Page Not supported${pageError ? ` · ${pageError}` : ''}`
-        : embeddingResultState === 'loading'
+        : showingProcessingPage && embeddingResultState === 'loading'
           ? `In progress • ${Math.round(embeddingProgress ?? 0)}% • ${
               estimatedRemainingMs === null
                 ? 'estimating time…'
                 : `${formatEstimatedTimeRemaining(estimatedRemainingMs)} remaining`
             }`
-          : embeddingResultState === 'ready'
-            ? 'Ready'
-            : embeddingResultState === 'error'
-              ? `Failed · ${embeddingResultError ?? 'Indexing failed.'}`
-              : pageState === 'ready' && embeddingServiceState === 'error'
+          : showingProcessingPage && embeddingResultState === 'error'
+            ? `Failed · ${embeddingResultError ?? 'Indexing failed.'}`
+            : showingProcessingPage && pageState === 'ready' && embeddingServiceState === 'error'
                 ? `Not Ready · ${embeddingServiceError ?? 'Indexing service unavailable.'}`
-                : pageState === 'idle'
-                  ? 'Click Process button to start'
-                  : 'Waiting for content';
+                : waitingForService
+                  ? 'Waiting for indexing service…'
+                  : pageIndexMessage;
   const embeddingIndicator: StatusIndicatorState =
-    pageState === 'collecting'
+    showingProcessingPage && pageState === 'collecting'
       ? 'loading'
-      : pageState === 'unsupported'
+      : showingProcessingPage && pageState === 'unsupported'
         ? 'error'
-        : embeddingResultState === 'loading'
+        : showingProcessingPage && embeddingResultState === 'loading'
           ? 'loading'
-          : embeddingResultState === 'error'
+          : showingProcessingPage && embeddingResultState === 'error'
             ? 'error'
-            : embeddingResultState === 'ready'
-              ? 'ready'
-              : pageState === 'ready' && embeddingServiceState === 'error'
+            : showingProcessingPage && pageState === 'ready' && embeddingServiceState === 'error'
                 ? 'error'
-                : 'idle';
+                : waitingForService || activePage.status === 'checking'
+                  ? 'loading'
+                  : activePage.status === 'indexed'
+                    ? 'ready'
+                    : activePage.status === 'error'
+                      ? 'error'
+                      : 'idle';
 
   return {
     loadArticle,

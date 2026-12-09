@@ -109,4 +109,32 @@ test('clearing cancels a page embedding already in progress', async () => {
   finishEmbedding();
   assert.deepEqual(await newEmbedding, { ok: true });
   assert.equal(persisted.has('rag_vector_index'), true);
+  assert.deepEqual(
+    await request({ type: 'page_index_status', pageUrl: 'https://example.com/new' }),
+    { ok: true, indexed: true },
+  );
+  assert.deepEqual(
+    await request({ type: 'page_index_status', pageUrl: 'https://example.com/missing' }),
+    { ok: true, indexed: false },
+  );
+  assert.ok(statuses.includes('index_changed'));
+
+  for (const fragment of ['one', 'two']) {
+    const fragmentStarted = new Promise<void>((resolve) => { embeddingStarted = resolve; });
+    const task = request({
+      type: 'embed',
+      text: `${fragment} content`,
+      pageUrl: `https://example.com/#${fragment}`,
+    });
+    await fragmentStarted;
+    assert.ok(finishEmbedding);
+    finishEmbedding();
+    assert.deepEqual(await task, { ok: true });
+  }
+  for (const fragment of ['one', 'two']) {
+    assert.deepEqual(
+      await request({ type: 'page_index_status', pageUrl: `https://example.com/#${fragment}` }),
+      { ok: true, indexed: true },
+    );
+  }
 });

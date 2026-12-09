@@ -75,9 +75,15 @@ export function saveEmbeddingsToDB(
 ): Promise<void> {
   if (records.length === 0) return Promise.resolve();
 
-  const saveTask = embeddingSaveQueue.then(() =>
-    saveEmbeddings(records),
-  );
+  const saveTask = embeddingSaveQueue.then(async () => {
+    try {
+      await saveEmbeddings(records);
+    } catch (error) {
+      dbInstance = null;
+      dbInitialization = null;
+      throw error;
+    }
+  });
   embeddingSaveQueue = saveTask.catch(() => {});
   return saveTask;
 }
@@ -91,6 +97,16 @@ export function clearVectorDB(): Promise<void> {
   });
   embeddingSaveQueue = clearTask.catch(() => {});
   return clearTask;
+}
+
+export async function isPageIndexed(pageUrl: string): Promise<boolean> {
+  const url = new URL(pageUrl).href;
+  await embeddingSaveQueue;
+  const db = await getVectorDB();
+  const documentCount = await count(db);
+  if (documentCount === 0) return false;
+  const result = await search(db, { where: { url }, limit: documentCount });
+  return result.hits.some((hit) => hit.document.url === url);
 }
 
 async function saveEmbeddings(records: VectorInputRecord[]): Promise<void> {
@@ -110,8 +126,10 @@ async function saveEmbeddings(records: VectorInputRecord[]): Promise<void> {
         });
 
   if (existing && existing.hits.length > 0) {
-    const oldIds = existing.hits.map((hit) => hit.id);
-    await removeMultiple(db, oldIds);
+    const oldIds = existing.hits
+      .filter((hit) => hit.document.url === targetUrl)
+      .map((hit) => hit.id);
+    if (oldIds.length > 0) await removeMultiple(db, oldIds);
   }
 
   // Insert new records

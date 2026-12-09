@@ -139,9 +139,17 @@ export function SettingsDialog({
     }
     if (!isLoadingSettings && shouldFocusGeminiApiKeyRef.current) {
       shouldFocusGeminiApiKeyRef.current = false;
-      if (!settingsLoadError) geminiApiKeyInputRef.current?.focus();
+      if (!settingsLoadError && !settingsDraft.geminiApiKey) {
+        geminiApiKeyInputRef.current?.focus();
+      }
     }
-  }, [isLoadingSettings, isOpen, isSavingSettings, settingsLoadError]);
+  }, [
+    isLoadingSettings,
+    isOpen,
+    isSavingSettings,
+    settingsLoadError,
+    settingsDraft.geminiApiKey,
+  ]);
 
   const handleDialogClick = (event: MouseEvent<HTMLDialogElement>) => {
     const dialog = event.currentTarget;

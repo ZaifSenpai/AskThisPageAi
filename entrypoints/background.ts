@@ -48,6 +48,7 @@ export default defineBackground(() => {
           !(message.target === 'background' &&
             (message.type === 'init' ||
               message.type === 'embed' ||
+              message.type === 'page_index_status' ||
               message.type === 'clear_index')))
       ) return;
 
