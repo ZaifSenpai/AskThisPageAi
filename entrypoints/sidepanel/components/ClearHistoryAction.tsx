@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 interface ClearHistoryActionProps {
   disabled: boolean;
-  onClearHistory: () => Promise<void>;
+  kind: 'history' | 'index';
+  onClear: () => Promise<void>;
 }
 
 function getErrorMessage(error: unknown): string {
@@ -13,8 +14,13 @@ function getErrorMessage(error: unknown): string {
 
 export function ClearHistoryAction({
   disabled,
-  onClearHistory,
+  kind,
+  onClear,
 }: ClearHistoryActionProps) {
+  const isIndex = kind === 'index';
+  const itemName = isIndex ? 'page index' : 'chat history';
+  const titleId = `clear-${kind}-dialog-title`;
+  const descriptionId = `clear-${kind}-dialog-description`;
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -43,12 +49,12 @@ export function ClearHistoryAction({
     setIsClearing(true);
     setErrorMessage(null);
     try {
-      await onClearHistory();
+      await onClear();
       dialogRef.current?.close();
       setIsDialogOpen(false);
     } catch (error) {
-      console.error('Failed to clear chat history:', error);
-      setErrorMessage(`Could not clear chat history. ${getErrorMessage(error)}`);
+      console.error(`Failed to clear ${itemName}:`, error);
+      setErrorMessage(`Could not clear ${itemName}. ${getErrorMessage(error)}`);
     } finally {
       setIsClearing(false);
     }
@@ -67,14 +73,14 @@ export function ClearHistoryAction({
           setIsDialogOpen(true);
         }}
       >
-        Clear Chat History
+        {isIndex ? 'Clear Page Index' : 'Clear Chat History'}
       </button>
       {isDialogOpen && (
         <dialog
           ref={dialogRef}
           className="settings-dialog"
-          aria-labelledby="clear-history-dialog-title"
-          aria-describedby="clear-history-dialog-description"
+          aria-labelledby={titleId}
+          aria-describedby={descriptionId}
           aria-busy={isClearing}
           onClose={() => {
             setIsDialogOpen(false);
@@ -85,13 +91,15 @@ export function ClearHistoryAction({
           }}
         >
           <header className="settings-dialog-header">
-            <h1 id="clear-history-dialog-title">Clear chat history?</h1>
+            <h1 id={titleId}>Clear {itemName}?</h1>
           </header>
           <p
-            id="clear-history-dialog-description"
+            id={descriptionId}
             className="settings-storage-note"
           >
-            This will permanently delete all saved chat history.
+            {isIndex
+              ? 'This will permanently delete all indexed pages. Chat history will be preserved.'
+              : 'This will permanently delete all saved chat history.'}
           </p>
           {errorMessage && (
             <p className="settings-message settings-message-error" role="alert">

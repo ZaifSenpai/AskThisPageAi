@@ -1,4 +1,5 @@
 import {
+  clearVectorDB,
   saveEmbeddingsToDB,
   searchVectorDB,
   type VectorInputRecord,
@@ -215,7 +216,7 @@ export default defineUnlistedScript(() => {
   }
 
   async function sendStatus(
-    status: 'loading' | 'ready' | 'embedding_progress' | 'complete' | 'error',
+    status: 'loading' | 'ready' | 'embedding_progress' | 'complete' | 'error' | 'index_cleared',
     details: Record<string, unknown> = {},
   ): Promise<void> {
     try {
@@ -233,6 +234,8 @@ export default defineUnlistedScript(() => {
   }
 
   let modelReady = false;
+  let indexGeneration = 0;
+  let isClearingIndex = false;
 
   async function initModel(): Promise<void> {
     if (modelReady) return;
@@ -253,6 +256,7 @@ export default defineUnlistedScript(() => {
   async function createPageEmbeddings(
     rawMarkdown: string,
     pageUrl: string,
+    generation: number,
     batchSize = EMBEDDING_BATCH_SIZE,
   ): Promise<VectorInputRecord[]> {
     if (!Number.isInteger(batchSize) || batchSize < 1) {
@@ -270,6 +274,9 @@ export default defineUnlistedScript(() => {
     for (let i = 0; i < chunks.length; i += batchSize) {
       const batchChunks = chunks.slice(i, i + batchSize);
       const output = await embedTexts(batchChunks);
+      if (generation !== indexGeneration) {
+        throw new Error('Indexing was cancelled because the page index was cleared.');
+      }
       const numChunks = output.dims[0] ?? 0;
       const hiddenSize = output.dims[1] ?? 0;
 
@@ -351,6 +358,10 @@ export default defineUnlistedScript(() => {
         return { ok: true };
 
       case 'embed': {
+        if (isClearingIndex) {
+          throw new Error('The page index is being cleared. Try processing again.');
+        }
+        const generation = indexGeneration;
         if (typeof message.text !== 'string' || message.text.trim() === '') {
           throw new Error('Embedding text must be a non-empty string.');
         }
@@ -366,10 +377,29 @@ export default defineUnlistedScript(() => {
         const records = await createPageEmbeddings(
           message.text,
           message.pageUrl,
+          generation,
         );
+        if (generation !== indexGeneration) {
+          throw new Error('Indexing was cancelled because the page index was cleared.');
+        }
         await saveEmbeddingsToDB(records);
-        await sendStatus('complete');
+        if (generation === indexGeneration) await sendStatus('complete');
         return { ok: true };
+      }
+
+      case 'clear_index': {
+        if (isClearingIndex) {
+          throw new Error('The page index is already being cleared.');
+        }
+        isClearingIndex = true;
+        indexGeneration += 1;
+        try {
+          await clearVectorDB();
+          await sendStatus('index_cleared');
+          return { ok: true };
+        } finally {
+          isClearingIndex = false;
+        }
       }
 
       case 'search': {

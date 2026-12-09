@@ -87,10 +87,12 @@ function App() {
           !chatHistory.isLoadingOlderMessages &&
           !chatHistory.isSendingMessage
         }
+        canClearIndex={!pageProcessing.isProcessing}
         onSettingsChange={settings.setSettingsDraft}
         onSave={settings.saveSettings}
         onClose={settings.closeSettings}
         onClearHistory={chatHistory.clearHistory}
+        onClearIndex={pageProcessing.clearIndex}
       />
     </main>
   );

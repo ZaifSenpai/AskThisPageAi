@@ -21,10 +21,23 @@ interface SettingsDialogProps {
   settingsSaveError: string | null;
   settingsDraft: SettingsDraft;
   canClearHistory: boolean;
+  canClearIndex: boolean;
   onSettingsChange: Dispatch<SetStateAction<SettingsDraft>>;
   onSave: FormEventHandler<HTMLFormElement>;
   onClose: () => void;
   onClearHistory: () => Promise<void>;
+  onClearIndex: () => Promise<void>;
+}
+
+function formatBytes(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)} ${units[unit]}`;
 }
 
 export function SettingsDialog({
@@ -35,10 +48,12 @@ export function SettingsDialog({
   settingsSaveError,
   settingsDraft,
   canClearHistory,
+  canClearIndex,
   onSettingsChange,
   onSave,
   onClose,
   onClearHistory,
+  onClearIndex,
 }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const geminiApiKeyInputRef = useRef<HTMLInputElement>(null);
@@ -49,7 +64,48 @@ export function SettingsDialog({
     status: 'loading' | 'ready' | 'error';
   } | null>(null);
   const [modelRetry, setModelRetry] = useState(0);
+  const [storageUsage, setStorageUsage] = useState('Checking…');
+  const [storageRefresh, setStorageRefresh] = useState(0);
+  const [indexCleared, setIndexCleared] = useState(false);
   const apiKey = settingsDraft.geminiApiKey.trim();
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIndexCleared(false);
+      return;
+    }
+
+    let active = true;
+    setStorageUsage('Checking…');
+    const loadStorageUsage = async () => {
+      try {
+        if (!navigator.storage?.estimate) {
+          if (active) setStorageUsage('Unavailable');
+          return;
+        }
+        const estimate = await navigator.storage.estimate();
+        const details = 'usageDetails' in estimate ? estimate.usageDetails : null;
+        const bytes =
+          typeof details === 'object' && details !== null && 'indexedDB' in details
+            ? details.indexedDB
+            : undefined;
+        if (active) {
+          setStorageUsage(
+            typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0
+              ? formatBytes(bytes)
+              : 'Unavailable',
+          );
+        }
+      } catch (error) {
+        console.error('Failed to estimate IndexedDB usage:', error);
+        if (active) setStorageUsage('Could not estimate storage usage.');
+      }
+    };
+    void loadStorageUsage();
+    return () => {
+      active = false;
+    };
+  }, [isOpen, storageRefresh]);
 
   useEffect(() => {
     if (!isOpen || isLoadingSettings || settingsLoadError || !apiKey) {
@@ -283,6 +339,36 @@ export function SettingsDialog({
           synced.
         </p>
 
+        <div className="settings-field settings-storage-section">
+          <div className="settings-storage-row">
+            <div className="settings-field settings-storage-details">
+              <strong>Local database size: <span role="status">{storageUsage}</span></strong>
+              <p className="settings-field-hint">
+                Includes the page index and chat history.
+              </p>
+            </div>
+            <ClearHistoryAction
+              disabled={!canClearIndex || isSavingSettings}
+              kind="index"
+              onClear={async () => {
+                await onClearIndex();
+                setIndexCleared(true);
+                setStorageRefresh((current) => current + 1);
+              }}
+            />
+          </div>
+          {!canClearIndex && (
+            <p className="settings-field-hint">
+              Wait for page processing to finish before clearing the index.
+            </p>
+          )}
+          {indexCleared && (
+            <p className="settings-field-hint" role="status">
+              Page index cleared. Chat history was preserved.
+            </p>
+          )}
+        </div>
+
         {isLoadingSettings && (
           <p className="settings-message" role="status">
             Loading saved settings…
@@ -302,7 +388,8 @@ export function SettingsDialog({
         <div className="settings-actions">
           <ClearHistoryAction
             disabled={!canClearHistory}
-            onClearHistory={onClearHistory}
+            kind="history"
+            onClear={onClearHistory}
           />
           <button
             className="settings-button settings-button-secondary"

@@ -540,6 +540,27 @@ body {
   font-size: 0.8rem;
 }
 
+.settings-storage-section {
+  padding: 0.85rem;
+  border-radius: 0.7rem;
+  background: var(--page-background);
+}
+
+.settings-storage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.settings-storage-details {
+  flex: 1 1 12rem;
+}
+
+.settings-storage-row > .settings-clear-history-button {
+  margin-inline-end: 0;
+}
+
 .settings-message-error {
   color: var(--error);
 }

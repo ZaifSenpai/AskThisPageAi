@@ -9,7 +9,7 @@ import {
   type RawData,
   count,
 } from '@orama/orama';
-import { get, set } from 'idb-keyval';
+import { del, get, set } from 'idb-keyval';
 
 const DB_STORAGE_KEY = 'rag_vector_index';
 
@@ -80,6 +80,17 @@ export function saveEmbeddingsToDB(
   );
   embeddingSaveQueue = saveTask.catch(() => {});
   return saveTask;
+}
+
+export function clearVectorDB(): Promise<void> {
+  const clearTask = embeddingSaveQueue.then(async () => {
+    if (dbInitialization) await dbInitialization;
+    await del(DB_STORAGE_KEY);
+    dbInstance = null;
+    dbInitialization = null;
+  });
+  embeddingSaveQueue = clearTask.catch(() => {});
+  return clearTask;
 }
 
 async function saveEmbeddings(records: VectorInputRecord[]): Promise<void> {
@@ -166,6 +177,7 @@ export async function searchVectorDB(
     throw new Error('Search result limit must be a positive integer.');
   }
 
+  await embeddingSaveQueue;
   const db = await getVectorDB();
   const cleanedTerm = extractSearchKeywords(queryText) || queryText;
 

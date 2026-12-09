@@ -42,13 +42,27 @@ export default defineBackground(() => {
 
   browser.runtime.onMessage.addListener(
     (message: unknown, _sender, sendResponse) => {
-      if (!isRecord(message) || message.target !== 'offscreen') return;
+      if (
+        !isRecord(message) ||
+        (message.target !== 'offscreen' &&
+          !(message.target === 'background' &&
+            (message.type === 'init' ||
+              message.type === 'embed' ||
+              message.type === 'clear_index')))
+      ) return;
 
       void (async () => {
         try {
           await ensureOffscreenDocument();
-          const response: unknown = await browser.runtime.sendMessage(message);
-          sendResponse(isRecord(response) ? response : { ok: true });
+          const response: unknown = await browser.runtime.sendMessage({
+            ...message,
+            target: 'offscreen',
+          });
+          sendResponse(
+            isRecord(response)
+              ? response
+              : { ok: false, error: 'The offscreen document returned no response.' },
+          );
         } catch (error) {
           console.error(
             'Failed to forward a message to the offscreen document:',

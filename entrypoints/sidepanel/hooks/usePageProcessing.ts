@@ -56,13 +56,43 @@ export function usePageProcessing() {
   const lastEmbeddingRequestKey = useRef<string | null>(null);
   const embeddingStartedAt = useRef<number | null>(null);
 
+  const resetPageIndexStatus = useCallback(() => {
+    latestRequest.current += 1;
+    lastEmbeddingRequestKey.current = null;
+    embeddingStartedAt.current = null;
+    setMarkdown(null);
+    setPageUrl(null);
+    setIsLoading(false);
+    setPageState('idle');
+    setPageError(null);
+    setEmbeddingResultState('idle');
+    setEmbeddingProgress(null);
+    setEstimatedRemainingMs(null);
+    setEmbeddingResultError(null);
+  }, []);
+
+  const clearIndex = useCallback(async () => {
+    const response: unknown = await browser.runtime.sendMessage({
+      target: 'background',
+      type: 'clear_index',
+    });
+    if (!isRecord(response) || response.ok !== true) {
+      throw new Error(
+        isRecord(response) && typeof response.error === 'string'
+          ? response.error
+          : 'The page index could not be cleared.',
+      );
+    }
+    resetPageIndexStatus();
+  }, [resetPageIndexStatus]);
+
   const initEmbeddingService = useCallback(async () => {
     setEmbeddingServiceState('initializing');
     setEmbeddingServiceError(null);
 
     try {
       const response: unknown = await browser.runtime.sendMessage({
-        target: 'offscreen',
+        target: 'background',
         type: 'init',
       });
 
@@ -185,7 +215,7 @@ export function usePageProcessing() {
     async function requestEmbedding() {
       try {
         const response: unknown = await browser.runtime.sendMessage({
-          target: 'offscreen',
+          target: 'background',
           type: 'embed',
           text: markdown,
           pageUrl,
@@ -283,6 +313,9 @@ export function usePageProcessing() {
           setEstimatedRemainingMs(null);
           embeddingStartedAt.current = null;
           break;
+        case 'index_cleared':
+          resetPageIndexStatus();
+          break;
         case 'error': {
           const errorMessage =
             typeof message.error === 'string'
@@ -306,7 +339,7 @@ export function usePageProcessing() {
     return () => {
       browser.runtime.onMessage.removeListener(handleEmbeddingStatus);
     };
-  }, []);
+  }, [resetPageIndexStatus]);
 
   const embeddingServiceMessage =
     embeddingServiceState === 'initializing'
@@ -361,6 +394,7 @@ export function usePageProcessing() {
 
   return {
     loadArticle,
+    clearIndex,
     isProcessing:
       isLoading ||
       embeddingResultState === 'loading' ||
