@@ -32,10 +32,10 @@ This extension is built using GitHub Copilot to assist in generating code and im
 - [x] Integrate Gemini using `@google/genai`.
 - [x] Connect RAG retrieval to Gemini chat.
 - [x] Send recent chat history to the model.
+- [x] Add new embeddings to database instead of replace old ones. So that previously indexed content is preserved.
 
 ### Pending
 
-- [ ] Allow user to index multiple pages so they can be used for retrieval.
 - [ ] Improve logic to index and show status in sidebar. Use proper labels.
 - [ ] AI sometimes does not ask about more context. Need to improve the logic to ensure it requests additional context when necessary.
 
