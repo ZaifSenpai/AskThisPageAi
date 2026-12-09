@@ -372,6 +372,7 @@ body {
   background: var(--surface);
   color: var(--text-primary);
   font: inherit;
+  font-size: var(--chat-font-size, 15px);
 }
 
 .chat-send-button {
