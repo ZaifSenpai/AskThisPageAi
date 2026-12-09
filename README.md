@@ -6,9 +6,11 @@ The content script runs on HTTP and HTTPS pages. Browser-internal and other prot
 
 ## Demo
 
-![Ask This Page AI side panel screenshot](./assets/screenshot.jpeg)
+Tested on [this article](https://www.guinnessworldrecords.com/news/2016/2/backflip-record-holder-and-pro-acrobat-compete-for-most-handsprings-in-a-minute-t-418654)
 
-[![Watch the demo](https://img.youtube.com/vi/ZcZYL4GPpk8/maxresdefault.jpg)](https://www.youtube.com/watch?v=ZcZYL4GPpk8)
+![Ask This Page AI side panel](./assets/demo.gif)
+
+[Watch the complete demo on YouTube](https://www.youtube.com/watch?v=ZcZYL4GPpk8)
 
 ### Why
 
