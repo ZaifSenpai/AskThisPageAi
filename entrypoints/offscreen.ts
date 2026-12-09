@@ -1,9 +1,4 @@
 import {
-  pipeline,
-  env,
-  FeatureExtractionPipeline,
-} from '@huggingface/transformers';
-import {
   saveEmbeddingsToDB,
   searchVectorDB,
   type VectorInputRecord,
@@ -126,17 +121,88 @@ function prepareWebpageChunks(rawMarkdown: string): string[] {
 }
 
 export default defineUnlistedScript(() => {
-  // Point ONNX Runtime to the local WASM files copied by your bundler
-  const wasmBackend = env.backends.onnx.wasm;
-  const isWasmBackendAvailable = wasmBackend !== undefined;
-  if (wasmBackend) {
-    wasmBackend.wasmPaths = new URL('wasm/', browser.runtime.getURL('/')).href;
-    wasmBackend.numThreads = 1;
-  }
-  env.useBrowserCache = true;
+  // Inference runs in a worker so it never blocks this page's main thread,
+  // which shares a process with the side panel.
+  const wasmPaths = new URL('wasm/', browser.runtime.getURL('/')).href;
+  let worker: Worker | null = null;
+  let nextRequestId = 0;
+  const pending = new Map<
+    number,
+    {
+      resolve: (value: Record<string, unknown>) => void;
+      reject: (error: Error) => void;
+    }
+  >();
 
-  let extractor: FeatureExtractionPipeline | null = null;
-  let modelInitialization: Promise<FeatureExtractionPipeline> | null = null;
+  function failPending(error: Error) {
+    for (const request of pending.values()) request.reject(error);
+    pending.clear();
+  }
+
+  function getWorker(): Worker {
+    if (worker) return worker;
+
+    const created = new Worker(
+      new URL('../utils/embeddingWorker.ts', import.meta.url),
+      { type: 'module' },
+    );
+    created.addEventListener('message', (event: MessageEvent<unknown>) => {
+      const data = event.data;
+      if (!isRecord(data)) return;
+
+      if (data.type === 'loading') {
+        void sendStatus('loading', data.data ? { data: data.data } : {});
+        return;
+      }
+
+      const id = typeof data.id === 'number' ? data.id : -1;
+      const request = pending.get(id);
+      if (!request) return;
+      pending.delete(id);
+      if (data.ok === true) request.resolve(data);
+      else
+        request.reject(
+          new Error(
+            typeof data.error === 'string'
+              ? data.error
+              : 'The embedding worker failed.',
+          ),
+        );
+    });
+    created.addEventListener('error', (event) => {
+      worker?.terminate();
+      worker = null;
+      failPending(new Error(event.message || 'The embedding worker crashed.'));
+    });
+    worker = created;
+    return created;
+  }
+
+  function callWorker(
+    request: { type: 'init'; wasmPaths: string } | { type: 'embed'; texts: string[] },
+  ): Promise<Record<string, unknown>> {
+    return new Promise((resolve, reject) => {
+      const id = nextRequestId++;
+      pending.set(id, { resolve, reject });
+      getWorker().postMessage({ id, ...request });
+    });
+  }
+
+  let modelInitialization: Promise<void> | null = null;
+
+  async function embedTexts(
+    texts: string[],
+  ): Promise<{ dims: number[]; data: Float32Array }> {
+    await initModel();
+    const result = await callWorker({ type: 'embed', texts });
+    if (
+      !Array.isArray(result.dims) ||
+      !(result.data instanceof Float32Array)
+    ) {
+      throw new Error('The embedding worker returned an invalid result.');
+    }
+    return { dims: result.dims as number[], data: result.data };
+  }
 
   function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -166,31 +232,15 @@ export default defineUnlistedScript(() => {
     }
   }
 
-  async function initModel(): Promise<FeatureExtractionPipeline> {
-    if (!isWasmBackendAvailable) {
-      throw new Error(
-        'ONNX Runtime WASM backend is unavailable. The embedding model cannot be initialized.',
-      );
-    }
+  let modelReady = false;
 
-    if (extractor) {
-      return extractor;
-    }
+  async function initModel(): Promise<void> {
+    if (modelReady) return;
 
     if (!modelInitialization) {
-      void sendStatus('loading');
-      modelInitialization = pipeline(
-        'feature-extraction',
-        'Xenova/all-MiniLM-L6-v2',
-        {
-          progress_callback: (data) => {
-            void sendStatus('loading', { data });
-          },
-        },
-      )
-        .then((model) => {
-          extractor = model;
-          return model;
+      modelInitialization = callWorker({ type: 'init', wasmPaths })
+        .then(() => {
+          modelReady = true;
         })
         .finally(() => {
           modelInitialization = null;
@@ -215,15 +265,11 @@ export default defineUnlistedScript(() => {
       throw new Error('There is no page content to embed.');
     }
 
-    const model = await initModel();
     const records: VectorInputRecord[] = [];
 
     for (let i = 0; i < chunks.length; i += batchSize) {
       const batchChunks = chunks.slice(i, i + batchSize);
-      const output = await model(batchChunks, {
-        pooling: 'mean',
-        normalize: true,
-      });
+      const output = await embedTexts(batchChunks);
       const numChunks = output.dims[0] ?? 0;
       const hiddenSize = output.dims[1] ?? 0;
 
@@ -279,11 +325,7 @@ export default defineUnlistedScript(() => {
   }
 
   async function createQueryEmbedding(query: string): Promise<number[]> {
-    const model = await initModel();
-    const output = await model([query], {
-      pooling: 'mean',
-      normalize: true,
-    });
+    const output = await embedTexts([query]);
     const queryCount = output.dims[0] ?? 0;
     const dimensions = output.dims[1] ?? 0;
 
