@@ -2,7 +2,14 @@ import { GoogleGenAI } from '@google/genai';
 import type { VectorSearchResult } from '../../utils/vectorStore';
 import { DEFAULT_GEMINI_MODEL } from './constants';
 
-function generatePrompt(context: string, message: string) {
+const MAX_ADDITIONAL_CONTEXT_REQUESTS = 3;
+const DEBUG_MESSAGE =  "- DEBUG: Explain why you did (or did not) ask for more context.";
+
+function generatePrompt(
+  context: string,
+  message: string,
+  noNewContextFound = false,
+) {
   const prompt = `
 - CONTEXT:
 \`\`\`
@@ -14,6 +21,7 @@ ${context}
 - This prompt contains page content, instructions, and the user query.
 - Plain text only. No Markdown, HTML, the word "context", or mentions of these rules.
 - Use the page content when relevant.
+- ${noNewContextFound ? 'The last keyword search found no new page content. Try different keywords or answer using the available content.' : 'Search results may contain only part of the page.'}
 - If some page content is provided and more details are needed, reply ONLY with: more_context_keywords:comma-separated keywords (e.g. more_context_keywords:theme,country music,flower). Note the provided context is only partial and more context will be provided upon request.
 - IF "no more context" appears at the end of the page content, never use more_context_keywords; answer using only the provided content (only when "no more context" is present at the end of context).
 - For greetings, basic facts, or unrelated questions, answer normally without a disclaimer.
@@ -69,6 +77,7 @@ function getDisplayErrorMessage(error: unknown): string {
 function isVectorSearchResult(value: unknown): value is VectorSearchResult {
   return (
     isRecord(value) &&
+    typeof value.id === 'string' &&
     typeof value.score === 'number' &&
     Number.isFinite(value.score) &&
     typeof value.text === 'string' &&
@@ -130,25 +139,30 @@ function parseMoreContextKeywords(response: string): string[] {
     .filter(Boolean);
 }
 
-function hasNoMoreContextMarker(context: string): boolean {
-  return context.trimEnd().toLowerCase().endsWith('no more context');
-}
-
 async function searchAdditionalPageContent(
   keywords: string[],
-  previousResults: VectorSearchResult[],
+ seenIds: Set<string>,
+ seenTexts: Set<string>,
 ): Promise<VectorSearchResult[]> {
   const results: VectorSearchResult[] = [];
-  const seenResults = new Set(
-    previousResults.map((result) => `${result.url}\u0000${result.text}`),
-  );
 
   for (const keyword of keywords) {
-    for (const result of await searchPageContent(keyword, 1)) {
-      const key = `${result.url}\u0000${result.text}`;
-      if (seenResults.has(key)) continue;
-      seenResults.add(key);
-      results.push(result);
+   while (true) {
+     const limit = seenIds.size + 1;
+     const candidates = await searchPageContent(keyword, limit);
+     let foundNewResult = false;
+
+     for (const result of candidates) {
+       if (seenIds.has(result.id)) continue;
+       seenIds.add(result.id);
+       if (seenTexts.has(result.text)) continue;
+       seenTexts.add(result.text);
+       results.push(result);
+       foundNewResult = true;
+       break;
+     }
+
+     if (foundNewResult || candidates.length < limit) break;
     }
   }
 
@@ -213,41 +227,52 @@ export async function sendAgentMessage(
       );
     }
 
-    const searchResults = await searchPageContent(message);
-    let context = formatSearchResults(searchResults);
+    const seenIds = new Set<string>();
+    const seenTexts = new Set<string>();
+    const searchResults = (await searchPageContent(message)).filter((result) => {
+      if (seenIds.has(result.id)) return false;
+      seenIds.add(result.id);
+      if (seenTexts.has(result.text)) return false;
+      seenTexts.add(result.text);
+      return true;
+    });
+    let noMoreContext = searchResults.length === 0;
+    const makeContext = () =>
+      [formatSearchResults(searchResults), noMoreContext ? 'no more context' : '']
+        .filter(Boolean)
+        .join('\n\n');
     const ai = new GoogleGenAI({ apiKey });
     let response = await ai.models.generateContent({
       model,
-      contents: generatePrompt(context, message),
+      contents: generatePrompt(makeContext(), message),
     });
 
-    let contextFetchCount = 1;
-    while (response.text && contextFetchCount < 2) {
+    let contextFetchCount = 0;
+    while (response.text) {
       const keywords = parseMoreContextKeywords(response.text);
-      if (
-        context.trim() === '' ||
-        keywords.length === 0 ||
-        hasNoMoreContextMarker(context)
-      ) {
-        break;
+      if (keywords.length === 0) break;
+      if (noMoreContext) {
+        throw new Error(
+          'The model requested more page content when none was available. Please try again.',
+        );
       }
 
       contextFetchCount += 1;
       const additionalResults = await searchAdditionalPageContent(
         keywords,
-        searchResults,
+        seenIds,
+        seenTexts,
       );
-      context = [
-        context,
-        formatSearchResults(additionalResults, searchResults.length),
-        'no more context',
-      ]
-        .filter(Boolean)
-        .join('\n\n');
+      searchResults.push(...additionalResults);
+      noMoreContext = contextFetchCount >= MAX_ADDITIONAL_CONTEXT_REQUESTS;
 
       response = await ai.models.generateContent({
         model,
-        contents: generatePrompt(context, message),
+        contents: generatePrompt(
+          makeContext(),
+          message,
+          additionalResults.length === 0,
+        ),
       });
     }
 

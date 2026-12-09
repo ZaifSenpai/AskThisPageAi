@@ -12,6 +12,10 @@ This extension explores the scope of implementing retrieval-augmented generation
 
 The extension works by extracting the content of the current webpage, converting it to Markdown, and splitting it into chunks. These chunks are then embedded into vector representations and stored in an Orama vector index persisted to IndexedDB. When a user interacts with the chat UI, the extension retrieves relevant chunks from the index and provides them as context to the Gemini model for retrieval-augmented generation.
 
+For each question, Gemini can request up to three additional context searches.
+Duplicate chunks are omitted within each prompt; earlier chunks are still sent
+again in subsequent prompts so Gemini can use the accumulated context.
+
 ## How is this made
 
 This extension is built using GitHub Copilot to assist in generating code and implementing features efficiently with human guidance and strict oversight. It tries to follow best practices while leveraging AI to speed up development. Different skills are used, like modern-web-guidance, token-saver, wxt-browser-extensions and chrome-extensions for building and managing the agent assistance in the development process.
@@ -33,12 +37,15 @@ This extension is built using GitHub Copilot to assist in generating code and im
 - [ ] Send some chat history to model as context.
 - [ ] Allow user to index multiple pages so they can be used for retrieval.
 - [ ] Improve logic to index and show status in sidebar. Use proper labels.
+- [ ] AI sometimes does not ask about more context. Need to improve the logic to ensure it requests additional context when necessary.
 
 ## Development
 
 - `npm install` installs dependencies.
 - `npm run dev` starts the WXT development build.
 - `npm run build` creates the Chrome extension in `.output/chrome-mv3`.
+- `node --experimental-strip-types --experimental-test-module-mocks --test tests/*.test.ts`
+  runs the chat retrieval tests (Node.js 22.15 or later).
 
 Load the generated extension directory as an unpacked extension in
 `chrome://extensions`.

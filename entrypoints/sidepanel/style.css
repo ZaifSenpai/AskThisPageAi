@@ -310,7 +310,7 @@ body {
 
 .chat-message-user .chat-message-content {
   color: var(--chat-user);
-  text-align: justify;
+  text-align: left;
 }
 
 .chat-message-assistant .chat-message-content {

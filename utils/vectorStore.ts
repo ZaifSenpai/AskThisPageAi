@@ -35,6 +35,7 @@ export interface VectorInputRecord {
 }
 
 export interface VectorSearchResult {
+  id: string;
   score: number;
   text: string;
   url: string;
@@ -218,6 +219,7 @@ export async function searchVectorDB(
     .sort((left, right) => right.score - left.score)
     .slice(0, limit)
     .map(({ score, document }) => ({
+      id: document.id,
       score,
       text: document.text,
       url: document.url,
