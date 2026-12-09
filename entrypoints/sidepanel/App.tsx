@@ -52,8 +52,6 @@ function App() {
       <PageProcessingPanel
         embeddingServiceMessage={pageProcessing.embeddingServiceMessage}
         embeddingServiceIndicator={pageProcessing.embeddingServiceIndicator}
-        pageMessage={pageProcessing.pageMessage}
-        pageIndicator={pageProcessing.pageIndicator}
         embeddingMessage={pageProcessing.embeddingMessage}
         embeddingIndicator={pageProcessing.embeddingIndicator}
         isProcessing={pageProcessing.isProcessing}

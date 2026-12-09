@@ -78,7 +78,7 @@ export function usePageProcessing() {
       setEmbeddingServiceError(null);
     } catch (requestError) {
       console.error(
-        'Failed to request embedding service initialization:',
+        'Failed to request indexing service initialization:',
         requestError,
       );
       setEmbeddingServiceState('error');
@@ -287,7 +287,7 @@ export function usePageProcessing() {
           const errorMessage =
             typeof message.error === 'string'
               ? message.error
-              : 'The embedding service could not be initialized.';
+              : 'The indexing service could not be initialized.';
           setEmbeddingServiceState('error');
           setEmbeddingServiceError(errorMessage);
           if (embeddingStartedAt.current !== null) {
@@ -324,44 +324,40 @@ export function usePageProcessing() {
         : embeddingServiceState === 'error'
           ? 'error'
           : 'idle';
-  const pageMessage =
+  const embeddingMessage =
     pageState === 'collecting'
       ? 'Collecting data'
-      : pageState === 'ready'
-        ? 'Data collected'
-        : pageState === 'unsupported'
-          ? `Page Not supported${pageError ? ` · ${pageError}` : ''}`
-          : 'Click Process button to start';
-  const pageIndicator: StatusIndicatorState =
+      : pageState === 'unsupported'
+        ? `Page Not supported${pageError ? ` · ${pageError}` : ''}`
+        : embeddingResultState === 'loading'
+          ? `In progress • ${Math.round(embeddingProgress ?? 0)}% • ${
+              estimatedRemainingMs === null
+                ? 'estimating time…'
+                : `${formatEstimatedTimeRemaining(estimatedRemainingMs)} remaining`
+            }`
+          : embeddingResultState === 'ready'
+            ? 'Ready'
+            : embeddingResultState === 'error'
+              ? `Failed · ${embeddingResultError ?? 'Indexing failed.'}`
+              : pageState === 'ready' && embeddingServiceState === 'error'
+                ? `Not Ready · ${embeddingServiceError ?? 'Indexing service unavailable.'}`
+                : pageState === 'idle'
+                  ? 'Click Process button to start'
+                  : 'Waiting for content';
+  const embeddingIndicator: StatusIndicatorState =
     pageState === 'collecting'
       ? 'loading'
-      : pageState === 'ready'
-        ? 'ready'
-        : pageState === 'unsupported'
-          ? 'error'
-          : 'idle';
-  const embeddingMessage =
-    embeddingResultState === 'loading'
-      ? `In progress • ${Math.round(embeddingProgress ?? 0)}% • ${
-          estimatedRemainingMs === null
-            ? 'estimating time…'
-            : `${formatEstimatedTimeRemaining(estimatedRemainingMs)} remaining`
-        }`
-      : embeddingResultState === 'ready'
-        ? 'Ready'
-        : embeddingResultState === 'error'
-          ? `Failed · ${embeddingResultError ?? 'Embedding failed.'}`
-          : pageState === 'ready' && embeddingServiceState === 'error'
-            ? `Not Ready · ${embeddingServiceError ?? 'Embedding service unavailable.'}`
-            : 'Waiting for content';
-  const embeddingIndicator: StatusIndicatorState =
-    embeddingResultState === 'loading'
-      ? 'loading'
-      : embeddingResultState === 'ready'
-        ? 'ready'
-        : embeddingResultState === 'error'
-          ? 'error'
-          : 'idle';
+      : pageState === 'unsupported'
+        ? 'error'
+        : embeddingResultState === 'loading'
+          ? 'loading'
+          : embeddingResultState === 'error'
+            ? 'error'
+            : embeddingResultState === 'ready'
+              ? 'ready'
+              : pageState === 'ready' && embeddingServiceState === 'error'
+                ? 'error'
+                : 'idle';
 
   return {
     loadArticle,
@@ -373,8 +369,6 @@ export function usePageProcessing() {
           embeddingServiceState === 'initializing')),
     embeddingServiceMessage,
     embeddingServiceIndicator,
-    pageMessage,
-    pageIndicator,
     embeddingMessage,
     embeddingIndicator,
   };

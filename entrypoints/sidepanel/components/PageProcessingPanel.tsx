@@ -11,8 +11,6 @@ interface StatusRowProps {
 interface PageProcessingPanelProps {
   embeddingServiceMessage: string;
   embeddingServiceIndicator: StatusIndicatorState;
-  pageMessage: string;
-  pageIndicator: StatusIndicatorState;
   embeddingMessage: string;
   embeddingIndicator: StatusIndicatorState;
   isProcessing: boolean;
@@ -47,8 +45,6 @@ function StatusRow({ label, message, state }: StatusRowProps) {
 export function PageProcessingPanel({
   embeddingServiceMessage,
   embeddingServiceIndicator,
-  pageMessage,
-  pageIndicator,
   embeddingMessage,
   embeddingIndicator,
   isProcessing,
@@ -62,17 +58,12 @@ export function PageProcessingPanel({
         </div>
         <ul className="processing-status-list">
           <StatusRow
-            label="Embedding service"
+            label="Indexing service"
             message={embeddingServiceMessage}
             state={embeddingServiceIndicator}
           />
           <StatusRow
-            label="Web page"
-            message={pageMessage}
-            state={pageIndicator}
-          />
-          <StatusRow
-            label="Embeddings"
+            label="Current Page Index"
             message={embeddingMessage}
             state={embeddingIndicator}
           />
