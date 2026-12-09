@@ -11,6 +11,7 @@ import {
 import type { SettingsDraft } from '../types';
 import { DEFAULT_GEMINI_MODEL } from '../constants';
 import { getAvailableModels } from '../chatService';
+import { formatStorageUsage } from '../storageUsage';
 import { ClearHistoryAction } from './ClearHistoryAction';
 
 interface SettingsDialogProps {
@@ -27,17 +28,6 @@ interface SettingsDialogProps {
   onClose: () => void;
   onClearHistory: () => Promise<void>;
   onClearIndex: () => Promise<void>;
-}
-
-function formatBytes(bytes: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)} ${units[unit]}`;
 }
 
 export function SettingsDialog({
@@ -66,14 +56,10 @@ export function SettingsDialog({
   const [modelRetry, setModelRetry] = useState(0);
   const [storageUsage, setStorageUsage] = useState('Checking…');
   const [storageRefresh, setStorageRefresh] = useState(0);
-  const [indexCleared, setIndexCleared] = useState(false);
   const apiKey = settingsDraft.geminiApiKey.trim();
 
   useEffect(() => {
-    if (!isOpen) {
-      setIndexCleared(false);
-      return;
-    }
+    if (!isOpen) return;
 
     let active = true;
     setStorageUsage('Checking…');
@@ -92,7 +78,7 @@ export function SettingsDialog({
         if (active) {
           setStorageUsage(
             typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0
-              ? formatBytes(bytes)
+              ? formatStorageUsage(bytes)
               : 'Unavailable',
           );
         }
@@ -340,33 +326,33 @@ export function SettingsDialog({
         </p>
 
         <div className="settings-field settings-storage-section">
-          <div className="settings-storage-row">
-            <div className="settings-field settings-storage-details">
-              <strong>Local database size: <span role="status">{storageUsage}</span></strong>
-              <p className="settings-field-hint">
-                Includes the page index and chat history.
-              </p>
-            </div>
-            <ClearHistoryAction
-              disabled={!canClearIndex || isSavingSettings}
-              kind="index"
-              onClear={async () => {
-                await onClearIndex();
-                setIndexCleared(true);
-                setStorageRefresh((current) => current + 1);
-              }}
-            />
-          </div>
+          <strong>Local database size: <span role="status">{storageUsage}</span></strong>
+          <p className="settings-field-hint">
+            Includes the page index and chat history.
+          </p>
           {!canClearIndex && (
             <p className="settings-field-hint">
               Wait for page processing to finish before clearing the index.
             </p>
           )}
-          {indexCleared && (
-            <p className="settings-field-hint" role="status">
-              Page index cleared. Chat history was preserved.
-            </p>
-          )}
+          <div className="settings-storage-actions">
+            <ClearHistoryAction
+              disabled={!canClearIndex || isSavingSettings}
+              kind="index"
+              onClear={async () => {
+                await onClearIndex();
+                setStorageRefresh((current) => current + 1);
+              }}
+            />
+            <ClearHistoryAction
+              disabled={!canClearHistory}
+              kind="history"
+              onClear={async () => {
+                await onClearHistory();
+                setStorageRefresh((current) => current + 1);
+              }}
+            />
+          </div>
         </div>
 
         {isLoadingSettings && (
@@ -386,11 +372,6 @@ export function SettingsDialog({
         )}
 
         <div className="settings-actions">
-          <ClearHistoryAction
-            disabled={!canClearHistory}
-            kind="history"
-            onClear={onClearHistory}
-          />
           <button
             className="settings-button settings-button-secondary"
             disabled={isSavingSettings}
