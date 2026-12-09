@@ -175,9 +175,8 @@ export function ChatPanel({
           placeholder="Type a message…"
           type="text"
           value={chatInput}
-          disabled={
-            isLoadingChatHistory || isLoadingOlderMessages || isSendingMessage
-          }
+          readOnly={isSendingMessage}
+          disabled={isLoadingChatHistory || isLoadingOlderMessages}
         />
         <button
           className="chat-send-button"

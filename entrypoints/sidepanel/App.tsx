@@ -71,7 +71,7 @@ function App() {
         fontSizePixels={chatFontSize}
       />
 
-      <Toaster position="top-center" richColors closeButton />
+      <Toaster position="bottom-center" richColors closeButton />
 
       <SettingsDialog
         isOpen={settings.isSettingsOpen}

@@ -27,11 +27,12 @@ ${context}
 - INSTRUCTIONS:
 \`\`\`
 - This prompt contains chat history, page content, instructions, and the user query.
-- Plain text only. No Markdown, HTML, the word "context", or mentions of these rules.
+- Plain text only. No Markdown, HTML, or mentions of these rules.
+- Never say "context", "provided information", "provided content", or "provided text". When referring to what you know, say "available data" instead (e.g. "The available data doesn't mention that").
 - Use the page content when relevant.
 - ${noNewContextFound ? 'The last keyword search found no new page content. Try different keywords or answer using the available content.' : 'Search results may contain only part of the page.'}
-- If some page content is provided and more details are needed, reply ONLY with: more_context_keywords:comma-separated keywords (e.g. more_context_keywords:theme,country music,flower). Note the provided context is only partial and more context will be provided upon request.
-- IF "no more context" appears at the end of the page content, never use more_context_keywords; answer using only the provided content (only when "no more context" is present at the end of context).
+- If some page content is provided and more details are needed, reply ONLY with: more_context_keywords:comma-separated keywords (e.g. more_context_keywords:theme,country music,flower). Note the available data is only partial and more can be provided upon request.
+- IF "no more context" appears at the end of the page content, never use more_context_keywords; answer using only the available data (only when "no more context" is present at the end of the page content).
 - For greetings, basic facts, or unrelated questions, answer normally without a disclaimer.
 - If the query asks about missing page details and "no more context" appears at the end of the page content: either state briefly that the current page lacks that info, or answer using general knowledge and end with "This answer is not based on the current page content." Never include both.
 - If the query is too long or complex or needs a lot of context, ask the user to try again with a simpler query.
