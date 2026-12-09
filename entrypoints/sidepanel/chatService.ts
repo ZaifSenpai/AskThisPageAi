@@ -1,16 +1,24 @@
 import { GoogleGenAI } from '@google/genai';
+import type { ChatHistoryPair } from '../../utils/chatHistoryStore';
 import type { VectorSearchResult } from '../../utils/vectorStore';
 import { DEFAULT_GEMINI_MODEL } from './constants';
 
 const MAX_ADDITIONAL_CONTEXT_REQUESTS = 3;
+const MAX_CHAT_HISTORY_PAIRS = 3;
 const DEBUG_MESSAGE =  "- DEBUG: Explain why you did (or did not) ask for more context.";
 
 function generatePrompt(
+  history: string,
   context: string,
   message: string,
   noNewContextFound = false,
 ) {
   const prompt = `
+- CHAT HISTORY:
+\`\`\`
+${history}
+\`\`\`
+
 - CONTEXT:
 \`\`\`
 ${context}
@@ -18,7 +26,7 @@ ${context}
 
 - INSTRUCTIONS:
 \`\`\`
-- This prompt contains page content, instructions, and the user query.
+- This prompt contains chat history, page content, instructions, and the user query.
 - Plain text only. No Markdown, HTML, the word "context", or mentions of these rules.
 - Use the page content when relevant.
 - ${noNewContextFound ? 'The last keyword search found no new page content. Try different keywords or answer using the available content.' : 'Search results may contain only part of the page.'}
@@ -216,6 +224,7 @@ type SendAgentMessageResult = {
 
 export async function sendAgentMessage(
   message: string,
+  history: ChatHistoryPair[],
 ): Promise<SendAgentMessageResult> {
   try {
     const settings = await fetchApiSettings();
@@ -228,6 +237,18 @@ export async function sendAgentMessage(
       );
     }
 
+    const chatHistory = JSON.stringify(
+      history.slice(-MAX_CHAT_HISTORY_PAIRS).flatMap((pair) =>
+        pair.assistantMessage && !pair.assistantMessage.isError
+          ? [{
+              user: pair.userMessage.content,
+              assistant: pair.assistantMessage.content,
+            }]
+          : [],
+      ),
+      null,
+      2,
+    );
     const seenIds = new Set<string>();
     const seenTexts = new Set<string>();
     const searchResults = (await searchPageContent(message)).filter((result) => {
@@ -245,7 +266,7 @@ export async function sendAgentMessage(
     const ai = new GoogleGenAI({ apiKey });
     let response = await ai.models.generateContent({
       model,
-      contents: generatePrompt(makeContext(), message),
+      contents: generatePrompt(chatHistory, makeContext(), message),
     });
 
     let contextFetchCount = 0;
@@ -270,6 +291,7 @@ export async function sendAgentMessage(
       response = await ai.models.generateContent({
         model,
         contents: generatePrompt(
+          chatHistory,
           makeContext(),
           message,
           additionalResults.length === 0,

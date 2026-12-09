@@ -56,7 +56,7 @@ export function useChatHistory() {
       try {
         let assistantMessage: ChatHistoryMessage;
         try {
-          const response = await sendAgentMessage(message);
+          const response = await sendAgentMessage(message, pairs);
           const text = response.message || response.error || '';
           assistantMessage = {
             content: text,
@@ -94,7 +94,7 @@ export function useChatHistory() {
         setIsSendingMessage(false);
       }
     },
-    [chatInput, isSendingMessage],
+    [chatInput, isSendingMessage, pairs],
   );
 
   const handleChatInputKeyDown = useCallback(

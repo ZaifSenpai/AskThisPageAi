@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { beforeEach, mock, test } from 'node:test';
+import type { ChatHistoryPair } from '../utils/chatHistoryStore.ts';
 
 type SearchResult = { id: string; text: string; url: string; score: number };
 
@@ -70,6 +71,21 @@ const chunk = (id: string, text: string): SearchResult => ({
 });
 const contextOf = (prompt: string) =>
   prompt.match(/- CONTEXT:\n```\n([\s\S]*?)\n```/)?.[1] ?? '';
+const historyOf = (prompt: string) => {
+  const history = prompt.match(/^- CHAT HISTORY:\n```\n([\s\S]*?)\n```/)?.[1];
+  assert.ok(history);
+  return JSON.parse(history);
+};
+const pair = (index: number): ChatHistoryPair => ({
+  id: `id-${index}`,
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  userMessage: { content: `question-${index}`, timestamp: new Date() },
+  assistantMessage: {
+    content: `answer-${index}`,
+    timestamp: new Date(),
+    model: 'private-model-metadata',
+  },
+});
 
 beforeEach(() => {
   prompts.length = 0;
@@ -101,6 +117,45 @@ test('uses the saved API key only when no key is supplied', async () => {
   assert.deepEqual(modelApiKeys, ['test-key']);
 });
 
+test('sends the last three exchanges before page context on every follow-up', async () => {
+  searchResults = {
+    current: [chunk('a', 'FIRST CHUNK')],
+    next: [chunk('b', 'SECOND CHUNK')],
+  };
+  responses = ['more_context_keywords:next', 'Final answer'];
+  const history = [pair(1), pair(2), pair(3), pair(4)];
+
+  assert.equal((await sendAgentMessage('current', history)).message, 'Final answer');
+  assert.equal(prompts.length, 2);
+  for (const prompt of prompts) {
+    assert.deepEqual(historyOf(prompt), [
+      { user: 'question-2', assistant: 'answer-2' },
+      { user: 'question-3', assistant: 'answer-3' },
+      { user: 'question-4', assistant: 'answer-4' },
+    ]);
+    assert.ok(prompt.indexOf('- CHAT HISTORY:') < prompt.indexOf('- CONTEXT:'));
+    assert.ok(prompt.indexOf('- CONTEXT:') < prompt.indexOf('- INSTRUCTIONS:'));
+    assert.ok(prompt.indexOf('- INSTRUCTIONS:') < prompt.indexOf('- USER QUERY:'));
+    assert.doesNotMatch(prompt, /question-1|answer-1|private-model-metadata|id-4/);
+    assert.match(prompt, /- USER QUERY:\n```\ncurrent\n```/);
+  }
+});
+
+test('handles empty, incomplete, and failed exchanges without sending errors', async () => {
+  const incomplete = pair(2);
+  incomplete.assistantMessage = null;
+  const failed = pair(3);
+  failed.assistantMessage!.isError = true;
+  responses = ['First answer', 'Second answer'];
+
+  await sendAgentMessage('first', []);
+  await sendAgentMessage('second', [pair(1), incomplete, failed]);
+  assert.deepEqual(historyOf(prompts[0]!), []);
+  assert.deepEqual(historyOf(prompts[1]!), [
+    { user: 'question-1', assistant: 'answer-1' },
+  ]);
+});
+
 test('allows three follow-ups and includes each retrieved chunk only once', async () => {
   const a = chunk('a', 'FIRST CHUNK');
   const duplicate = chunk('b', 'FIRST CHUNK');
@@ -118,7 +173,7 @@ test('allows three follow-ups and includes each retrieved chunk only once', asyn
     'Final answer',
   ];
 
-  assert.deepEqual(await sendAgentMessage('question'), {
+  assert.deepEqual(await sendAgentMessage('question', []), {
     message: 'Final answer',
     model: 'test-model',
   });
@@ -149,7 +204,7 @@ test('allows different keywords when a search returns only duplicate content', a
     'Final answer',
   ];
 
-  assert.equal((await sendAgentMessage('question')).message, 'Final answer');
+  assert.equal((await sendAgentMessage('question', [])).message, 'Final answer');
   assert.equal(prompts.length, 3);
   assert.match(prompts[1]!, /last keyword search found no new page content/);
   assert.match(contextOf(prompts[2]!), /SECOND CHUNK/);
@@ -160,7 +215,7 @@ test('does not expose another context request after the limit', async () => {
   searchResults = { question: [chunk('a', 'FIRST CHUNK')] };
   responses = Array(4).fill('more_context_keywords:missing');
 
-  const result = await sendAgentMessage('question');
+  const result = await sendAgentMessage('question', []);
   assert.match(result.error ?? '', /requested more page content/);
   assert.equal(prompts.length, 4);
   assert.ok(contextOf(prompts[3]!).endsWith('no more context'));
